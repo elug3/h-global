@@ -38,6 +38,16 @@ export function ShowSetup() {
     }
   }
 
+  async function remove() {
+    if (!confirm(t.setup.deleteConfirm)) return;
+    try {
+      await call(api.DELETE("/studio-api/shows/{id}", { params: { path: { id } } }));
+      navigate("/shows", { replace: true });
+    } catch (e) {
+      setActionError(errorText(e));
+    }
+  }
+
   return (
     <div className="page">
       <header className="page-head">
@@ -50,6 +60,11 @@ export function ShowSetup() {
         <Link className="btn btn-secondary" to={`/shows/${id}/live`}>
           {t.setup.openConsole}
         </Link>
+        {before && editable && (
+          <button className="btn btn-secondary btn-danger-text" onClick={() => void remove()}>
+            {t.setup.delete}
+          </button>
+        )}
         {before && (
           <button className="btn btn-live" onClick={() => void start()}>
             {t.setup.start}

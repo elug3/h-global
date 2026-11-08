@@ -66,6 +66,36 @@ func (p Postgres) saveShow(ctx context.Context, s Show) error {
 const itemCols = `id, show_id, number, source, product_id, pinned, capture_id, broadcast_offset_sec,
 	keep_listed, hide_at, hidden_at, published_at, published_by`
 
+// deleteShow removes a show (captures and items cascade) and returns its
+// products and the capture object keys to remove from storage.
+func (p Postgres) deleteShow(ctx context.Context, id uuid.UUID) ([]uuid.UUID, []string, error) {
+	q := p.DB.Q(ctx)
+	rows, err := q.Query(ctx, `SELECT product_id FROM show_items WHERE show_id = $1 ORDER BY number`, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	products, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return nil, nil, err
+	}
+	if rows, err = q.Query(ctx, `SELECT object_key FROM captures WHERE show_id = $1`, id); err != nil {
+		return nil, nil, err
+	}
+	keys, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, nil, err
+	}
+	_, err = q.Exec(ctx, `DELETE FROM shows WHERE id = $1`, id)
+	return products, keys, err
+}
+
+// listedElsewhere reports whether another show lists the product.
+func (p Postgres) listedElsewhere(ctx context.Context, productID uuid.UUID) (bool, error) {
+	var ok bool
+	err := p.DB.Q(ctx).QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM show_items WHERE product_id = $1)`, productID).Scan(&ok)
+	return ok, err
+}
+
 func scanItem(row pgx.Row) (Item, error) {
 	var it Item
 	err := row.Scan(&it.ID, &it.ShowID, &it.Number, &it.Source, &it.ProductID, &it.Pinned, &it.CaptureID,

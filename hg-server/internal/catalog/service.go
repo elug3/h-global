@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/elug3/h-global/hg-server/internal/platform/apperr"
 	"github.com/elug3/h-global/hg-server/internal/platform/db"
@@ -348,6 +349,36 @@ func (s *Service) DeleteMedia(ctx context.Context, productID, mediaID uuid.UUID)
 		return s.changed(ctx, productID)
 	})
 	return key, err
+}
+
+// Remove deletes a product, or archives it when an order or checkout refers to
+// it (their lines keep the product and its photo). It returns whether it was
+// archived and, when deleted, the media keys to remove after commit.
+func (s *Service) Remove(ctx context.Context, id uuid.UUID) (archived bool, keys []string, err error) {
+	err = s.DB.InTx(ctx, func(ctx context.Context) error {
+		q := s.DB.Q(ctx)
+		if err := q.QueryRow(ctx,
+			`SELECT EXISTS (SELECT 1 FROM order_lines WHERE product_id = $1)
+			     OR EXISTS (SELECT 1 FROM checkout_lines WHERE product_id = $1)`, id).Scan(&archived); err != nil {
+			return err
+		}
+		if archived {
+			return s.SetStatus(ctx, id, StatusArchived)
+		}
+		rows, err := q.Query(ctx, `SELECT object_key FROM product_media WHERE product_id = $1`, id)
+		if err != nil {
+			return err
+		}
+		if keys, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
+			return err
+		}
+		tag, err := q.Exec(ctx, `DELETE FROM products WHERE id = $1`, id)
+		if err == nil && tag.RowsAffected() == 0 {
+			return apperr.NotFound("product")
+		}
+		return err
+	})
+	return archived, keys, err
 }
 
 // Suggestions returns the option values used most in the last 90 days for an

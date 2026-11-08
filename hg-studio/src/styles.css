@@ -316,3 +316,14 @@ kbd { font-family: inherit; font-size: 12px; font-weight: 600; background: rgba(
 .add-staff { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; padding: 16px 20px; margin-bottom: 12px; }
 .add-staff .field input, .add-staff .field select { min-width: 150px; }
 .full-row { flex-basis: 100%; }
+
+/* Dialog */
+.dialog-backdrop { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgb(0 0 0 / 0.35); }
+.dialog { width: 480px; padding: 22px; display: flex; flex-direction: column; gap: 12px; }
+.dialog p { margin: 0; }
+.choices { display: flex; flex-direction: column; gap: 8px; }
+.choice { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border: 1.5px solid var(--line); border-radius: 10px; cursor: pointer; }
+.choice.on { border-color: var(--ink); }
+.choice input { margin: 3px 0 0; accent-color: var(--ink); }
+.choice span { display: flex; flex-direction: column; gap: 2px; }
+.dialog-actions { justify-content: flex-end; margin-top: 4px; }

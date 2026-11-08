@@ -125,6 +125,9 @@ schemas = {
   "OrderCounts": obj({st: I() for st in ["pending_payment", "paid", "inspecting", "customs_check", "shipped",
                                              "delivered", "completed", "canceled"]}, desc="Orders per status."),
   "ItemSales": obj({"item_id": UUID, "orders": I(), "units": I(), "sales_won": WON}),
+  "ShowDeleteResult": obj({"products_deleted": I(), "products_archived": I("Ordered before: archived for the orders instead of deleted."),
+                           "products_kept": I("Kept by choice, or listed in another show.")},
+                          ["products_deleted", "products_archived", "products_kept"]),
   "ShowSales": obj({"show_id": UUID, "orders": I("Paid orders that are not canceled."), "units": I(), "sales_won": WON,
       "pending_orders": I("Waiting for payment."), "canceled_orders": I("Paid, then canceled and refunded."),
       "items": arr(ref("ItemSales"))},
@@ -268,6 +271,8 @@ op("GET", "/studio-api/shows", "studio-live", "List shows." + role("cs"), resp(i
 op("POST", "/studio-api/shows", "studio-live", "Create a show." + role("manager"), resp(ref("Show"), "Created", "201"), STAFF, request=body(ref("NewShow")))
 op("GET", "/studio-api/shows/{id}", "studio-live", "Show with items and full products." + role("cs"), resp(ref("StudioShow")), STAFF)
 op("PATCH", "/studio-api/shows/{id}", "studio-live", "Change a show." + role("manager"), resp(ref("Show")), STAFF, request=body(ref("ShowPatch")))
+op("DELETE", "/studio-api/shows/{id}", "studio-live", "Delete a show that is not live, with its items and captures; orders stay. A live show cannot be deleted (show_live)." + role("manager"), resp(ref("ShowDeleteResult")), STAFF,
+   params=[q("products", S(enum=["keep", "delete"]), "keep (default) leaves the show's products as they are. delete removes them, except ones listed in another show; ordered ones are archived instead.")])
 op("POST", "/studio-api/shows/{id}/start", "studio-live", "Go live." + role("cs"), resp(ref("Show")), STAFF,
    desc="The show starts with no items: every product is listed on air, numbered from No.1. 409 another_show_live.")
 op("POST", "/studio-api/shows/{id}/end", "studio-live", "End the show." + role("cs"), resp(ref("Show")), STAFF,

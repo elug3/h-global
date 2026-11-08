@@ -351,6 +351,64 @@ func (s *Service) offset(sh Show, at time.Time) *int {
 	return &sec
 }
 
+// DeleteResult says what happened to a deleted show's products.
+type DeleteResult struct {
+	ProductsDeleted  int `json:"products_deleted"`
+	ProductsArchived int `json:"products_archived"` // ordered before: kept for the orders, no longer shown
+	ProductsKept     int `json:"products_kept"`     // kept by choice, or listed in another show
+}
+
+// DeleteShow removes a show that is not live, with its items and captures.
+// Orders stay. With deleteProducts, the show's products go too, except ones
+// listed in another show; ordered ones are archived instead of deleted.
+func (s *Service) DeleteShow(ctx context.Context, id uuid.UUID, deleteProducts bool) (DeleteResult, error) {
+	var res DeleteResult
+	err := s.DB.InTx(ctx, func(ctx context.Context) error {
+		sh, err := s.Store.show(ctx, id, true)
+		if err != nil {
+			return err
+		}
+		if sh.Status == ShowLive {
+			return apperr.Conflict("show_live", "end the show before deleting it")
+		}
+		products, keys, err := s.Store.deleteShow(ctx, id)
+		if err != nil {
+			return err
+		}
+		for _, pid := range products {
+			if !deleteProducts {
+				res.ProductsKept++
+				continue
+			}
+			other, err := s.Store.listedElsewhere(ctx, pid)
+			if err != nil {
+				return err
+			}
+			if other {
+				res.ProductsKept++
+				continue
+			}
+			archived, media, err := s.Catalog.Remove(ctx, pid)
+			if err != nil {
+				return err
+			}
+			if archived {
+				res.ProductsArchived++
+			} else {
+				res.ProductsDeleted++
+				keys = append(keys, media...)
+			}
+		}
+		db.AfterCommit(ctx, func() {
+			for _, k := range keys {
+				_ = s.Storage.Delete(context.Background(), k)
+			}
+		})
+		return nil
+	})
+	return res, err
+}
+
 // SaveCapture stores a captured frame (or photo) for a show.
 func (s *Service) SaveCapture(ctx context.Context, showID, staffID uuid.UUID, data []byte) (Capture, error) {
 	sh, err := s.Store.show(ctx, showID, false)

@@ -288,3 +288,109 @@ func TestEndAndHideDue(t *testing.T) {
 		t.Fatalf("broadcasts: %+v", b)
 	}
 }
+
+func TestDeleteShow(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+
+	// A draft show goes with its captures.
+	sh, _ := f.live.CreateShow(ctx, f.staff, live.NewShow{Title: "Draft"})
+	if _, err := f.live.SaveCapture(ctx, sh.ID, f.staff, pngBytes(t, 40, 30)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.live.DeleteShow(ctx, sh.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.live.Show(ctx, sh.ID); !apperr.Is(err, "show_not_found") {
+		t.Fatalf("deleted show: %v", err)
+	}
+	if n := countFiles(t, f.dir); n != 0 {
+		t.Fatalf("%d capture files left", n)
+	}
+
+	// A live show cannot be deleted.
+	on := f.liveShow(t)
+	captured := f.listCaptured(t, on.ID)
+	if _, err := f.live.DeleteShow(ctx, on.ID, false); !apperr.Is(err, "show_live") {
+		t.Fatalf("delete live show: %v", err)
+	}
+
+	// Keep products: the ended show's record goes (items, captures); the
+	// product and its photo stay as they are.
+	if _, err := f.live.End(ctx, on.ID); err != nil {
+		t.Fatal(err)
+	}
+	res, err := f.live.DeleteShow(ctx, on.ID, false)
+	if err != nil || res != (live.DeleteResult{ProductsKept: 1}) {
+		t.Fatalf("delete keeping products: %+v %v", res, err)
+	}
+	p, err := f.catalog.Get(ctx, captured)
+	if err != nil || p.Status != catalog.StatusLive {
+		t.Fatalf("kept product: %s %v", p.Status, err)
+	}
+	if n := countFiles(t, f.dir); n != len(p.Media) || n == 0 {
+		t.Fatalf("%d files left, product has %d photos", n, len(p.Media))
+	}
+}
+
+func TestDeleteShowWithProducts(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	sh := f.liveShow(t)
+	plain := f.listCaptured(t, sh.ID)
+	ordered := f.listCaptured(t, sh.ID)
+	shared := f.listCaptured(t, sh.ID)
+	if _, err := f.live.End(ctx, sh.ID); err != nil {
+		t.Fatal(err)
+	}
+	// Another show lists one of the products.
+	next := f.liveShow(t)
+	if _, err := f.live.QuickList(ctx, next.ID, f.staff, live.QuickListInput{ProductID: &shared}); err != nil {
+		t.Fatal(err)
+	}
+	// A customer has a checkout with another.
+	if _, err := f.db.Pool.Exec(ctx, `
+		WITH c AS (INSERT INTO customers (email, password_hash) VALUES ('c@x', 'h') RETURNING id),
+		     k AS (INSERT INTO checkouts (customer_id, status, expires_at) SELECT id, 'open', now() + interval '10 minutes' FROM c RETURNING id)
+		INSERT INTO checkout_lines (checkout_id, position, product_id, variant_id, title, variant_label, unit_price_won, qty)
+		SELECT k.id, 0, v.product_id, v.id, 'x', '', 1000, 1 FROM k, variants v WHERE v.product_id = $1 LIMIT 1`, ordered); err != nil {
+		t.Fatal(err)
+	}
+	files := countFiles(t, f.dir)
+
+	res, err := f.live.DeleteShow(ctx, sh.ID, true)
+	if err != nil || res != (live.DeleteResult{ProductsDeleted: 1, ProductsArchived: 1, ProductsKept: 1}) {
+		t.Fatalf("delete with products: %+v %v", res, err)
+	}
+	if _, err := f.catalog.Get(ctx, plain); !apperr.Is(err, "product_not_found") {
+		t.Fatalf("deleted product: %v", err)
+	}
+	if p, _ := f.catalog.Get(ctx, ordered); p.Status != catalog.StatusArchived {
+		t.Fatalf("ordered product: %s", p.Status)
+	}
+	if p, _ := f.catalog.Get(ctx, shared); p.Status != catalog.StatusLive {
+		t.Fatalf("shared product: %s", p.Status)
+	}
+	// Gone: 3 captures and the deleted product's photo.
+	if n := countFiles(t, f.dir); n != files-4 {
+		t.Fatalf("files: %d, want %d", n, files-4)
+	}
+}
+
+// listCaptured captures a frame and lists it as a new product on a live show.
+func (f *fixture) listCaptured(t *testing.T, showID uuid.UUID) uuid.UUID {
+	ctx := context.Background()
+	c, err := f.live.SaveCapture(ctx, showID, f.staff, pngBytes(t, 320, 180))
+	if err != nil {
+		t.Fatal(err)
+	}
+	price := int64(10_000)
+	it, err := f.live.QuickList(ctx, showID, f.staff, live.QuickListInput{
+		CaptureID: &c.ID, Crop: &imageutil.Rect{X: 0, Y: 0, W: 160, H: 140}, PriceWon: &price,
+		Stock: catalog.NewStock{Mode: catalog.StockUntilSoldOut},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return it.Product.ID
+}

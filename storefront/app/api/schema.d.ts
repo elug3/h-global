@@ -1139,7 +1139,41 @@ export interface paths {
         };
         put?: never;
         post?: never;
-        delete?: never;
+        /** Delete a show that is not live, with its items and captures; orders stay. A live show cannot be deleted (show_live). Role: manager or higher. */
+        delete: {
+            parameters: {
+                query?: {
+                    /** @description keep (default) leaves the show's products as they are. delete removes them, except ones listed in another show; ordered ones are archived instead. */
+                    products?: "keep" | "delete";
+                };
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ShowDeleteResult"];
+                    };
+                };
+                /** @description Error */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
         options?: never;
         head?: never;
         /** Change a show. Role: manager or higher. */
@@ -4542,6 +4576,13 @@ export interface components {
              * @description Whole Korean won.
              */
             sales_won: number;
+        };
+        ShowDeleteResult: {
+            products_deleted: number;
+            /** @description Ordered before: archived for the orders instead of deleted. */
+            products_archived: number;
+            /** @description Kept by choice, or listed in another show. */
+            products_kept: number;
         };
         /** @description Orders from one stream. An order line counts for a stream when its product is one of the stream's items, the order was placed after the stream started, and no later stream with the same product had started. Amounts are line totals without shipping. Items without orders are left out. */
         ShowSales: {

@@ -88,6 +88,8 @@ export const ko = {
     start: "방송 시작",
     startConfirm: "방송을 시작할까요? 시작한 뒤 라이브 콘솔에서 상품을 등록하면 No.1부터 번호가 붙습니다.",
     openConsole: "라이브 콘솔 열기",
+    delete: "방송 삭제",
+    deleteConfirm: "이 방송을 삭제할까요? 방송 정보와 캡처가 모두 지워지며 되돌릴 수 없습니다.",
   },
   console: {
     elapsed: "방송 시간",
@@ -313,6 +315,19 @@ export const ko = {
   },
   after: {
     title: "방송 후 정리",
+    delete: "방송 기록 삭제",
+    deleteIntro: (n: number) =>
+      `방송 정보, 상품 번호 ${n}개, 캡처, 판매 집계와 쇼핑몰의 다시보기가 사라지며 되돌릴 수 없습니다. 주문은 그대로 남습니다.`,
+    keepProducts: "상품은 남기기",
+    keepProductsHint: "상품은 지금 상태 그대로 남습니다. 판매 중인 상품은 계속 판매되니, 필요하면 상품 화면에서 숨겨 주세요.",
+    deleteProducts: "상품도 삭제",
+    deleteProductsHint:
+      "이 방송의 상품을 삭제합니다. 주문이 있는 상품은 주문 기록을 위해 보관(쇼핑몰에서 숨김)하고, 다른 방송에도 나온 상품은 남깁니다.",
+    deleting: "삭제 중…",
+    deleteDone: (deleted: number, archived: number, kept: number) =>
+      `상품 ${deleted}개를 삭제했습니다.` +
+      (archived ? ` 주문이 있는 상품 ${archived}개는 보관했습니다.` : "") +
+      (kept ? ` 다른 방송에 나온 상품 ${kept}개는 남겼습니다.` : ""),
     notEnded: "방송이 끝나면 판매 종료 날짜가 정해집니다. 지금은 방송 중 집계입니다.",
     sales: "판매액",
     salesHint: "배송비와 취소 제외",
@@ -396,6 +411,7 @@ export const ko = {
     invalid_crop: "자르기 영역이 올바르지 않습니다.",
     file_too_large: "파일이 너무 큽니다.",
     invalid_transition: "지금 상태에서는 할 수 없는 작업입니다.",
+    show_live: "LIVE 중인 방송은 삭제할 수 없습니다. 먼저 방송을 종료해 주세요.",
     product_archived: "보관된 상품은 추가할 수 없습니다.",
     origin_not_allowed: "허용되지 않은 주소에서 보낸 요청입니다. 서버의 HG_ALLOWED_ORIGINS 설정을 확인하세요.",
     internal_error: "서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",

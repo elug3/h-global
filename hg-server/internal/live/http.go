@@ -25,6 +25,7 @@ func (h *Handler) RegisterStudio(rt *httpx.Router) {
 	mgr.Handle("POST", "/shows", h.createShow)
 	cs.Handle("GET", "/shows/{id}", h.studioShow)
 	mgr.Handle("PATCH", "/shows/{id}", h.updateShow)
+	mgr.Handle("DELETE", "/shows/{id}", h.deleteShow)
 	cs.Handle("POST", "/shows/{id}/start", h.start)
 	cs.Handle("POST", "/shows/{id}/end", h.end)
 	cs.Handle("GET", "/shows/{id}/events", h.events)
@@ -104,6 +105,26 @@ func (h *Handler) updateShow(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return httpx.JSON(w, http.StatusOK, sh)
+}
+
+func (h *Handler) deleteShow(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpx.PathID(r, "id")
+	if err != nil {
+		return err
+	}
+	var deleteProducts bool
+	switch r.URL.Query().Get("products") {
+	case "", "keep":
+	case "delete":
+		deleteProducts = true
+	default:
+		return apperr.Invalid("invalid_products", "products must be keep or delete")
+	}
+	res, err := h.Svc.DeleteShow(r.Context(), id, deleteProducts)
+	if err != nil {
+		return err
+	}
+	return httpx.JSON(w, http.StatusOK, res)
 }
 
 func (h *Handler) start(w http.ResponseWriter, r *http.Request) error {

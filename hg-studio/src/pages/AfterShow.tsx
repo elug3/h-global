@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Link, useParams } from "react-router";
+import { useState, type FormEvent } from "react";
+import { Link, useNavigate, useParams } from "react-router";
 import { api, call, errorText, type ItemSales, type ShowSales, type StudioItem, type StudioShow } from "../api/client";
 import { useAuth } from "../auth";
 import { Icon } from "../components/Icon";
@@ -12,6 +12,9 @@ import { useLoad } from "../lib/hooks";
 /** After the stream (plan 5.7): sales, what stays listed, details to fill, recap (step 5). */
 export function AfterShow() {
   const { id = "" } = useParams();
+  const { can } = useAuth();
+  const navigate = useNavigate();
+  const [deleting, setDeleting] = useState(false);
   const show = useLoad(() => call(api.GET("/studio-api/shows/{id}", { params: { path: { id } } })), [id]);
   const sales = useLoad(() => call(api.GET("/studio-api/shows/{id}/sales", { params: { path: { id } } })), [id]);
 
@@ -47,7 +50,19 @@ export function AfterShow() {
         <Link className="btn btn-secondary btn-sm" to={`/shows/${id}/setup`}>
           {t.setup.title}
         </Link>
+        {ended && can("manager") && (
+          <button className="btn btn-secondary btn-sm btn-danger-text" onClick={() => setDeleting(true)}>
+            {t.after.delete}
+          </button>
+        )}
       </header>
+      {deleting && (
+        <DeleteDialog
+          show={sh}
+          onClose={() => setDeleting(false)}
+          onDeleted={() => navigate("/shows", { replace: true })}
+        />
+      )}
       {!ended && <div className="banner">{t.after.notEnded}</div>}
       <ErrorBanner text={sales.error} onRetry={sales.reload} />
       <Stats show={sh} sales={sales.data} />
@@ -60,6 +75,68 @@ export function AfterShow() {
           <Recap show={sh} items={items} />
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Deletes the show's record, keeping or deleting its products. */
+function DeleteDialog({ show, onClose, onDeleted }: { show: StudioShow; onClose: () => void; onDeleted: () => void }) {
+  const [products, setProducts] = useState<"keep" | "delete">("keep");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+
+  async function remove(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(undefined);
+    try {
+      const r = await call(api.DELETE("/studio-api/shows/{id}", { params: { path: { id: show.id }, query: { products } } }));
+      if (products === "delete") alert(t.after.deleteDone(r.products_deleted, r.products_archived, r.products_kept));
+      onDeleted();
+    } catch (err) {
+      setError(errorText(err));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="dialog-backdrop" onClick={onClose}>
+      <form
+        className="card dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="delete-title"
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={remove}
+      >
+        <h2 id="delete-title">{t.after.delete}</h2>
+        <p className="muted">{t.after.deleteIntro(show.items.length)}</p>
+        <div className="choices">
+          <label className={"choice" + (products === "keep" ? " on" : "")}>
+            <input type="radio" name="products" checked={products === "keep"} onChange={() => setProducts("keep")} />
+            <span>
+              <b>{t.after.keepProducts}</b>
+              <small className="muted">{t.after.keepProductsHint}</small>
+            </span>
+          </label>
+          <label className={"choice" + (products === "delete" ? " on" : "")}>
+            <input type="radio" name="products" checked={products === "delete"} onChange={() => setProducts("delete")} />
+            <span>
+              <b>{t.after.deleteProducts}</b>
+              <small className="muted">{t.after.deleteProductsHint}</small>
+            </span>
+          </label>
+        </div>
+        <ErrorBanner text={error} />
+        <div className="row dialog-actions">
+          <button type="button" className="btn btn-secondary" onClick={onClose} disabled={busy}>
+            {t.app.cancel}
+          </button>
+          <button className="btn btn-danger" disabled={busy}>
+            {busy ? t.after.deleting : t.after.delete}
+          </button>
+        </div>
+      </form>
     </div>
   );
 }

@@ -757,6 +757,36 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/ShowPatch'
+    delete:
+      tags:
+      - studio-live
+      summary: 'Delete a show that is not live, with its items and captures; orders stay. A live show cannot be deleted (show_live).
+        Role: manager or higher.'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShowDeleteResult'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+      - staffSession: []
+      parameters:
+      - name: products
+        in: query
+        schema:
+          type: string
+          enum:
+          - keep
+          - delete
+        description: keep (default) leaves the show's products as they are. delete removes them, except ones listed in another
+          show; ordered ones are archived instead.
   /studio-api/shows/{id}/start:
     post:
       tags:
@@ -3687,6 +3717,21 @@ components:
       - orders
       - units
       - sales_won
+    ShowDeleteResult:
+      type: object
+      properties:
+        products_deleted:
+          type: integer
+        products_archived:
+          type: integer
+          description: 'Ordered before: archived for the orders instead of deleted.'
+        products_kept:
+          type: integer
+          description: Kept by choice, or listed in another show.
+      required:
+      - products_deleted
+      - products_archived
+      - products_kept
     ShowSales:
       type: object
       properties:
