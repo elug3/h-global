@@ -1,6 +1,6 @@
-# H-Global Backend Plan (draft v7)
+# H-Global Backend Plan (draft v8)
 
-> Status: 2026-11-07. Phase 1 core of hg-server is built (see "Implementation status" below and
+> Status: 2026-11-08. Phase 1 core of hg-server is built (see "Implementation status" below and
 > [hg-server/README.md](../../hg-server/README.md)). Covers hg-server and how storefront and hg-studio
 > connect to it.
 > Builds on: the live commerce plan (`docs/plan/livestream-commerce-plan.md` on branch
@@ -16,14 +16,17 @@
 > v7: decisions D1, D2 (on hold), D3 (email only for now) and D7 recorded; sign-in (7.1) and hosting (7.2) added.
 > v5: the agent runs as its own process, **hg-agent** (`hg-server --agent`), which perceives;
 > hg-server keeps every decision (5.6).
+> v8: **OBS is optional** (D9). hg-server keeps the product list the same whatever the source;
+> hg-studio and hg-agent list products from **three sources: manual, OBS stream and video**
+> (yt-dlp or an uploaded recording), also after the stream (D11, 5.8).
 
-## Implementation status (2026-11-07)
+## Implementation status (2026-11-08)
 
 hg-server's Phase 1 core is in [`hg-server/`](../../hg-server/README.md), with the HTTP contract in
 [`api/openapi.yaml`](../../api/openapi.yaml).
 
 **Built:** accounts and staff roles; spontaneous products with options, variants, stock, holds and
-media; shows, captures (uploaded), one-transaction quick listing, pinning,
+media; shows, captures (uploaded or from the relay), one-transaction quick listing, pinning,
 sold out, keep listed and auto-hide; the viewer feed (SSE with replay); broadcast links and recaps;
 checkout with 10-minute holds and the customs code; the order lifecycle through inspection, customs
 check, shipping and delivery, with cancel and refund; the payment provider interface with a fake
@@ -65,7 +68,13 @@ payment result and virtual account, my orders and order detail. Tested end to en
 listing on air to receipt. hg-server gained `GET /api/orders/{id}/payment` (the virtual account
 again).
 
-**Not built yet:** YouTube Data API, hg-agent (5.6),
+**Deleting a show (2026-11-08):** `DELETE /studio-api/shows/{id}?products=keep|delete` (manager).
+A live show cannot be deleted. The show, its items and captures go; orders stay. Studio has
+**방송 삭제** on stream setup (draft or scheduled) and **방송 기록 삭제** on the after-stream
+screen (ended), which asks whether to keep or delete the products (5.7).
+
+**Not built yet:** listing after the stream and the video source (5.8), OBS as a per-show choice
+(D9; today the relay is a server setting), YouTube Data API, hg-agent (5.6),
 notifications, a real payment provider (D2), Kakao sign-in (D3), saved addresses on the account
 (kept on the device for now), cart, reviews, 1:1 chat, the internal API, the recap share image
 (5.7), and editing a product's options after it is created.
@@ -85,10 +94,15 @@ YouTube polling) in the same process.
 
 Two supporting processes run beside the three programs:
 
-- **media-relay** receives the broadcast, copies it to YouTube and taps frames and audio (5.5).
-  It is an existing media server, not our code.
+- **media-relay** (optional, D9) receives an OBS broadcast, copies it to YouTube and taps frames
+  and audio (5.5). The prototype runs inside hg-server with ffmpeg; a media server such as MediaMTX
+  can take over later.
 - **hg-agent** watches the frames and drafts listing proposals (5.6). It is hg-server's own code
   and image started in a different mode (`hg-server --agent`). It never touches the database.
+
+Products reach the list from **three sources**: manual (a screenshot or photo), the OBS stream
+through the relay, and the show's video (yt-dlp or an uploaded recording). hg-server treats them
+the same; only where the frame comes from differs (5.8).
 
 The main difference from Dupli1 is the product model. **Dupli1 needs brands, styles, colors, sizes
 and SKU codes prepared before a product can exist. H-Global creates a product from a captured frame
@@ -143,8 +157,9 @@ The recommendation is in the second column.
 | D6 | Days on sale after a stream | **Setting per stream, default 3.** Items are hidden, not deleted, and can be kept permanently. | From the meeting; the number of days was not decided. |
 | D7 | Hosting | **Decided 2026-11-07: H-Global's own server.** Docker Compose on that machine: the apps, hg-server, PostgreSQL 18, the media relay, and a TLS proxy (7.2). Files on local disk, backed up off the machine. | Needs the server's details (7.2) before the first deployment. Upload bandwidth matters for the relay. |
 | D8 | Web stack for storefront and hg-studio | **TypeScript + React Router**, the stack Dupli1's web apps already use: storefront server-rendered, hg-studio as a single-page app. | The team already knows it. The storefront needs server rendering so product and recap links show a title, price and photo when shared on KakaoTalk; hg-studio sits behind a login and needs none. |
-| D9 | How the broadcast reaches YouTube | **Through hg-server's media relay** (5.5): one upload from location; the relay copies it to YouTube and taps frames and audio. A saved OBS profile that streams straight to YouTube is the fallback. | Frames arrive seconds before YouTube shows them and at full quality. The cost is that the relay must be up for YouTube to get the stream. Sending two uploads from the camera (one to YouTube, one to us) avoids that but doubles the uplink, which is often weak on location. |
+| D9 | How the broadcast reaches YouTube | **Decided 2026-11-08: OBS is optional.** A show may go straight to YouTube from any app (phone, YouTube Studio, OBS's own YouTube profile); staff then list manually or from the video (5.8). When a show uses OBS, it streams to **hg-server's media relay** (5.5), which copies it to YouTube and taps frames and audio. Today the relay is a server setting (`HG_RELAY_ENABLED`); a per-show choice in stream setup is planned. | With the relay, frames arrive seconds before YouTube shows them and at full quality, but the relay must be up for YouTube to get the stream. Without it nothing extra runs on location, at the cost of capturing by hand or after the stream. |
 | D10 | May the agent publish by itself? | **No. It prepares a listing; a CS rep approves it with one tap** (5.6). Revisit after measuring accuracy. | A misheard price is a money error. Approval still cuts the rep's work from about 60 seconds to a few seconds per item. |
+| D11 | Where listings come from | **Decided 2026-11-08: three sources, one product list.** Manual, OBS stream and video (yt-dlp from the show's YouTube link, or the recording uploaded as a file). hg-server keeps one listing path for all of them; hg-studio and hg-agent pick the source (5.8). | Streams without OBS, and products missed on air, can still be listed with a number and a replay link. |
 
 ## 3. Programs and code layout
 
@@ -227,8 +242,9 @@ route even by mistake:
 - **storefront renders on the server** for the home, live, product and recap pages, calling
   hg-server from its own server, so shared links carry Open Graph tags (title, price, photo).
 - **hg-studio** is a single-page app served as static files by a small server that also does the
-  proxying. It no longer captures the YouTube tab itself: the live preview and the frames come from
-  hg-server's broadcast relay (5.5), so it works in any modern browser.
+  proxying. It does not capture the YouTube tab itself: frames come from hg-server's broadcast relay
+  (5.5) when the show uses OBS, or from a pasted or uploaded screenshot, or from the show's video
+  (5.8), so it works in any modern browser.
 - The apps hold **no business rules**. Prices, stock, numbering and order status are decided by
   hg-server only.
 
@@ -238,8 +254,8 @@ route even by mistake:
 |---|---|---|
 | `storefront` | `hglobal.example` | hg-server (internal network) |
 | `hg-studio` | `studio.hglobal.example` | hg-server (internal network) |
-| `hg-server` | not public, except `/hooks/*` for the payment provider | PostgreSQL, object storage, YouTube, payment provider, email, Telegram, media relay |
-| `media-relay` | `ingest.hglobal.example` (SRT/RTMP port only) | receives the broadcast, pushes it to YouTube, gives hg-server frames and the staff preview, gives hg-agent audio (5.5) |
+| `hg-server` | not public, except `/hooks/*` for the payment provider | PostgreSQL, object storage, YouTube (Data API; video via yt-dlp, 5.8), payment provider, email, Telegram, media relay |
+| `media-relay` (optional) | `ingest.hglobal.example` (SRT port only) | receives an OBS broadcast, pushes it to YouTube, gives hg-server frames and the staff preview, gives hg-agent audio (5.5). The prototype runs inside the hg-server container (UDP 9000). |
 | `hg-agent` | not public | hg-server `/internal-api` (private network), media-relay (audio), model APIs, speech-to-text (5.6) |
 
 - One reverse proxy (TLS) in front routes the two domains and `/hooks/*`.
@@ -295,15 +311,17 @@ available = unlimited until marked sold out          (stock_mode = until_sold_ou
 
 | Entity | Fields | Rules |
 |---|---|---|
-| **Show** | `id`, `youtube_video_id`, `title`, `scheduled_at`, `status` (`draft`, `scheduled`, `live`, `ended`), `started_at`, `ended_at`, `display_days_after`, `next_number`, `host_name`, `cs_user_id`, `ingest_key_hash`, `relay_state` | `started_at` is when the relay first received the stream (5.5). |
+| **Show** | `id`, `youtube_video_id`, `title`, `scheduled_at`, `status` (`draft`, `scheduled`, `live`, `ended`), `started_at`, `ended_at`, `display_days_after`, `next_number`, `host_name`, `ingest_key_version`, `ingest_started_at`, `created_by` | `started_at` is when staff pressed 방송 시작. `ingest_started_at` is when the relay first received the stream (5.5); it is empty for a show without OBS. The ingest key is derived from a server secret and the version, so nothing secret is stored. |
 | **Show item** | `id`, `show_id`, `number`, `source` (`captured`, `matched`), `product_id`, `pinned`, `broadcast_offset_sec`, `capture_id`, `keep_listed`, `hide_at`, `published_at`, `published_by` | `number` is unique per show and **never reused or renumbered once the show is live**. |
-| **Capture** | `id`, `show_id`, `object_key`, `stream_pts_ms`, `broadcast_offset_sec`, `crop`, `source` (`relay`, `upload`) | A full-resolution frame from the relay's ring buffer (or an uploaded photo). The cropped image becomes the product's first photo. |
+| **Capture** | `id`, `show_id`, `object_key`, `content_type`, `width`, `height`, `broadcast_offset_sec`, `source` (`relay`, `upload`; `video` planned, 5.8), `created_by` | A full-resolution frame from the relay's ring buffer, an uploaded screenshot or photo, or (planned) a frame of the show's video. The crop is applied at quick listing; the cropped image becomes the product's first photo. |
 
 - **Nothing is prepared before a stream.** A show starts with no items; every product is listed on
   air, from No.1 (decided 2026-11-08, replacing the earlier "preselected No. 1–8"). `captured` is a
   new product from a frame; `matched` is an existing catalog product shown again on air.
 - An item takes `next_number` inside its publishing transaction.
 - Ending a show sets `hide_at = ended_at + display_days_after` on every item not `keep_listed`.
+- **Today items are listed only while the show is live**, and an ended show takes no captures.
+  Listing after the stream (manual or video) is planned (5.8).
 
 ### 5.2 Quick listing (the core flow)
 
@@ -311,8 +329,10 @@ Target: under 60 seconds from capture to a buyable item; the server's share unde
 
 ```
 hg-studio                               hg-server
-  │ POST /studio-api/shows/{id}/captures { at } ▶ take that frame from the relay's ring buffer,
-  │                                    save it to storage, offset = its stream timestamp
+  │ POST /studio-api/shows/{id}/captures/relay { seq } ▶ take that frame from the relay's ring
+  │                                    buffer, save it, offset = its time in the stream
+  │   or POST /studio-api/shows/{id}/captures (file) ▶ a pasted or uploaded screenshot,
+  │                                    offset estimated (5.8)
   │ ◀── capture (+ match suggestions, Phase 2)
   │ POST /studio-api/shows/{id}/items/quick (Idempotency-Key)
   │      { capture_id, crop, price, title?, options[], stock }
@@ -355,14 +375,23 @@ hg-studio                               hg-server
 - YouTube Data API v3, `videos.list?part=liveStreamingDetails,snippet`: actual start time and
   concurrent viewers, polled every 30 s while a show is live (about 360 quota units for a 3-hour
   stream; the default daily quota is 10,000).
-- The **video itself reaches YouTube through hg-server's relay** (5.5). The Data API is used only
-  for the viewer count and to confirm the stream is live.
-- Broadcast offset = the frame's timestamp in the relayed stream (5.5), which is exact. The YouTube
-  start time is only a fallback. Replay link: `youtube.com/watch?v={id}&t={offset}s`.
+- When the show uses OBS, the **video reaches YouTube through hg-server's relay** (5.5); otherwise
+  the broadcaster streams to YouTube directly (D9). The Data API is used only for the viewer count
+  and to confirm the stream is live.
+- Broadcast offset: with the relay, the frame's time in the relayed stream (exact); with a video
+  frame, its time in the video (exact); with a screenshot during the stream, the time since
+  `started_at` minus `HG_STREAM_DELAY` (an estimate). Replay link:
+  `youtube.com/watch?v={id}&t={offset}s`.
+- After the stream, the show's recording can be fetched with yt-dlp for the video source (5.8).
 - API key stored as a secret, not in the repo. If YouTube's API is unreachable, the viewer count is
   hidden. Listing never waits on YouTube.
 
-### 5.5 Broadcast relay: frames before YouTube
+### 5.5 Broadcast relay: frames before YouTube (optional)
+
+The relay is used only when a show streams with OBS (D9). A show without it still runs: staff
+list from screenshots during the stream or from the video afterwards (5.8). The prototype is
+described in [docs/prototype/relay.md](../prototype/relay.md); it uses ffmpeg inside hg-server and an
+MJPEG preview instead of the media server and WebRTC below.
 
 **Problem.** Taking frames from YouTube is too slow. YouTube adds roughly 5–30 seconds of delay
 (depending on the stream's latency setting) and recompresses the picture, so a listing starts late
@@ -424,6 +453,9 @@ pricing (D7).
 ### 5.6 Agent listing (optional, Phase 2)
 
 With frames arriving before YouTube, an agent can prepare listings while the host is still talking.
+The agent reads frames from whichever source the show has (5.8): the relay's ring buffer during an
+OBS stream, or the frames of the show's video afterwards. Without either (a show listed only by
+hand), the agent has nothing to watch.
 **The agent never creates a product.** It creates a **listing proposal**, a record only staff can see
 in hg-studio. A product exists only after a CS rep presses Publish (D10).
 
@@ -570,9 +602,9 @@ once, or another team owns it.
 
 | Stays in **hg-server** | Runs in **hg-agent** |
 |---|---|
-| Frame ring buffer (manual capture needs it in Phase 1) | Sampling frames and skipping near-duplicates |
+| Frame ring buffer and video frames (manual capture needs them) | Sampling frames and skipping near-duplicates |
 | `listing_proposals` table and its states | Watcher and drafting model calls, retries, cost tracking |
-| Duplicate checks against open proposals and live items | Speech-to-text from the relay's audio, transcript windows |
+| Duplicate checks against open proposals and live items | Speech-to-text from the relay's audio or the video's sound, transcript windows |
 | Publish (quick-listing transaction), dismiss, expiry | Image embeddings for matching |
 | Nearest-product search over stored embeddings (pgvector) | Model, prompt and threshold configuration |
 | Studio SSE events, permissions, accuracy reports | Per-stream cost cap |
@@ -619,6 +651,49 @@ request as it would a user's):
 - **Recap**: `GET /api/shows/{id}/recap` lists every item with its replay moment. Studio gives a
   share link and image for the KakaoTalk post. Sending through the Kakao API is Phase 3.
 - **Completion list**: products from the stream with `details_complete = false`.
+- **Deleting a show** (built 2026-11-08): `DELETE /studio-api/shows/{id}?products=keep|delete`,
+  manager only, refused while the show is live (`show_live`). The show, its items and captures and
+  their files are deleted; orders stay. `keep` (default) leaves the products exactly as they were,
+  so ones still on sale keep selling and must be hidden by hand if needed. `delete` deletes the
+  products too, except ones listed in another show (left alone) and ones in an order or checkout
+  (archived, so the order keeps its product and photo). The answer counts deleted, archived and kept
+  products.
+
+### 5.8 Listing sources: manual, OBS stream, video (D11)
+
+hg-server keeps the product list and the numbered items, and does not care where a frame came
+from: every source ends in the same quick-listing transaction (5.2). hg-studio, and later hg-agent,
+choose the source.
+
+| Source | Frames from | When | Replay time | Status |
+|---|---|---|---|---|
+| **Manual** | A screenshot or photo staff paste or upload; or a product made on the 상품 screen without a show | During the stream; after it (planned) | During: time since `started_at` minus `HG_STREAM_DELAY` (estimate). After: the second the YouTube player in Studio is paused at (exact) | Built during the stream |
+| **OBS stream** | The relay's ring buffer (5.5) | While live | The frame's time in the stream (exact) | Built (prototype) |
+| **Video** | The show's recording: downloaded with yt-dlp from its YouTube link, or the MP4 uploaded from YouTube Studio | After the stream | The frame's time in the video (exact) | Planned |
+
+**Listing after the stream (planned).** An ended show accepts captures and quick listing (today
+refused with `show_ended` / `show_not_live`):
+
+- Numbers continue from `next_number`; the recap and sales include the new items.
+- An item listed after the end needs its own sale period, because `ended_at + display_days_after`
+  may already be past. Proposal: `hide_at = published_at + display_days_after`, or 계속 판매. To be
+  confirmed.
+- Manual: Studio's "방송 후 상품 등록" screen embeds the show's YouTube video. Staff pause at a
+  product, paste a screenshot (the browser cannot read frames from YouTube's player), and the
+  player's current time becomes the capture's `broadcast_offset_sec`.
+- Video: captures get `source = video` and the frame's time in the video as the offset.
+
+**The video source (planned).**
+
+- A job per show fetches the recording (yt-dlp, or takes an uploaded MP4), extracts frames with
+  ffmpeg (1–2 fps, full resolution) into storage, and keeps the sound for hg-agent. Studio browses
+  these frames like the relay's buffer, but over the whole video.
+- The job runs in hg-server's job runner, since Studio needs it without the agent; ffmpeg is
+  already in the image. Frames are deleted with the show, and the video file after extraction.
+- **yt-dlp risks:** YouTube's terms allow downloading only through YouTube's own features, even
+  for your own channel; YouTube often blocks server addresses or asks for sign-in cookies; a live
+  recording takes time to be processed after the stream. The uploaded MP4 (YouTube Studio's own
+  download) goes through the same pipeline and is the fallback.
 
 ## 6. Orders, payment, customs
 
@@ -717,7 +792,7 @@ Rules:
 Internet ── TLS proxy (Caddy: automatic HTTPS) ──┬── storefront   hglobal domain
                                                  ├── hg-studio    studio. subdomain
                                                  └── hg-server    /hooks only
-OBS ── SRT/RTMP ──▶ media-relay ──▶ YouTube
+OBS ── SRT ──▶ media-relay ──▶ YouTube   (optional, D9; otherwise straight to YouTube)
 hg-server ──▶ PostgreSQL 18, files on local disk (/data)
 nightly: pg_dump + files ──▶ off-machine backup
 ```
@@ -728,7 +803,7 @@ What we need to know about the server before the first deployment:
 |---|---|
 | OS, CPU, RAM, free disk | Sizing; PostgreSQL 18 and the photo and video files live on it |
 | Public IPv4, open ports (80, 443, and the SRT/RTMP port) | TLS certificates and the broadcaster's upload |
-| Upload bandwidth | The relay sends the stream to YouTube: about 6 Mbps per stream, ~8 GB for 3 hours |
+| Upload bandwidth | With the relay, the server sends the stream to YouTube: about 6 Mbps per stream, ~8 GB for 3 hours |
 | Domain name | Storefront, studio subdomain, ingest address |
 | Docker available, who has admin access | Deployment by Docker Compose |
 | Where backups can go (another machine or cloud storage) | Every copy of the data must not live on one disk |
@@ -740,8 +815,8 @@ below are relative to those prefixes. The full contract lives in `api/openapi.ya
 
 | Area | storefront → `/api` | hg-studio → `/studio-api` |
 |---|---|---|
-| Live | `GET /shows/current`, `GET /shows/{id}`, `GET /shows/{id}/events` (SSE), `GET /shows/{id}/recap`, `GET /shows?status=ended` | `POST/PATCH /shows`, `POST /shows/{id}/start`, `/end`, `POST/DELETE /shows/{id}/items`, `PUT /shows/{id}/items/order`, `GET /shows/{id}/ingest` (URL + key), `GET /shows/{id}/preview` (WebRTC session), `GET /shows/{id}/frames?from=` (ring buffer), `POST /shows/{id}/captures`, `POST /shows/{id}/items/quick` (optional `proposal_id`), `GET /shows/{id}/proposals`, `POST /proposals/{id}/dismiss`, `/retry` (Phase 2), `POST /items/{id}/pin`, `/unpin`, `/sold-out`, `GET /shows/{id}/console` |
-| Catalog | `GET /products`, `GET /products/{id}` (incl. broadcasts and inspection media) | `PATCH /products/{id}`, options, variants, stock, media upload, `GET /catalog/suggestions`, `GET /catalog/incomplete` |
+| Live | `GET /shows/current`, `GET /shows/{id}`, `GET /shows/{id}/events` (SSE), `GET /shows/{id}/recap`, `GET /shows` (ended) | `GET/POST /shows`, `GET/PATCH/DELETE /shows/{id}` (delete: `?products=keep\|delete`), `POST /shows/{id}/start`, `/end`, `GET /shows/{id}/events` (SSE), `GET /shows/{id}/sales`; relay: `GET /shows/{id}/ingest`, `POST /shows/{id}/ingest/rotate`, `GET /shows/{id}/relay`, `/preview` (MJPEG), `/frames`, `/frames/{seq}`, `POST /shows/{id}/captures/relay`; `POST /shows/{id}/captures` (upload), `POST /shows/{id}/items/quick` (optional `proposal_id`, Phase 2), `POST /items/{id}/pin`, `/unpin`, `/sold-out`, `PATCH /items/{id}`; planned: video frames (5.8), `GET /shows/{id}/proposals`, `POST /proposals/{id}/dismiss`, `/retry` (Phase 2) |
+| Catalog | `GET /products`, `GET /products/{id}` (incl. broadcasts and inspection media) | `GET/POST /products` (`?incomplete=true` for the completion list), `PATCH /products/{id}`, variants, stock, media upload, `GET /catalog/suggestions` |
 | Checkout | `GET/PUT /cart`, `POST /checkout` (Buy now / from cart, takes holds), `POST /checkout/{id}/pay` | — |
 | Orders | `GET /orders`, `GET /orders/{id}`, `POST /orders/{id}/cancel` | `GET /orders`, `POST /orders/{id}/inspection`, `/customs-check`, `/ship`, `/deliver`, `/refund`, `GET /orders/events` (SSE) |
 | Payment | — (provider webhooks arrive at `/hooks/payments/{provider}`) | `GET /payments`, refunds via orders |
@@ -778,16 +853,17 @@ Migrations are plain SQL files in `migrations/`, applied in order on startup and
 - **Observability**: structured logs, error reporting (e.g. Sentry), and a log line per listing with
   capture-to-live time so the 60-second goal can be measured.
 - **Backups**: nightly database dump and storage sync off the machine, with a tested restore.
-- **Testing**: service tests with in-memory stores; Postgres tests in CI; one end-to-end test that
-  creates a show, quick-lists an item, buys it with the fake provider and ships it.
+- **Testing**: service tests against a real PostgreSQL 18 (a fresh schema per test); one end-to-end
+  test that creates a show, quick-lists an item, buys it with the fake provider and ships it; browser
+  tests for hg-studio and storefront.
 
 ## 11. Phases
 
 | Phase | hg-server | storefront | hg-studio |
 |---|---|---|---|
 | **0 — Decide** (with the 11/08 design review) | Answer D1–D10. Agree this plan and `api/openapi.yaml` v0. | Design draft approved | Design draft approved |
-| **1 — MVP** (about 6–8 weeks; the apps are built alongside hg-server against the contract and a mock server) | Platform (config, DB, migrations, sessions, SSE hub, jobs, storage). Accounts and staff roles. Catalog with spontaneous products, options, variants, stock, media. Live: shows (items listed on air from No.1), **media relay to YouTube with frame tap and preview**, capture from the ring buffer, quick listing, pin, sold out, SSE feed, replay offsets, auto-hide. Checkout with holds; orders through shipping; one payment provider; Telegram alerts; email for paid and shipped. | Home (live banner, next stream), live page with SSE, product sheet and page, cart, checkout with hold timer and customs number, sign-in, order history. | Sign-in, stream setup (ingest URL and key), live console (relay preview, capture with step-back, quick listing, published list, pin, sold out, YouTube push status), order handling (inspection, customs check, ship, refund), product editing. |
-| **2 — Match and follow up** (about 3–4 weeks) | **Agent listing proposals (5.6)**: the `--agent` mode, `/internal-api`, speech-to-text; image matching (pgvector); recap; completion list; console stats per show; 1:1 chat; inspection media on the product page. | Recap page, chat, inspection section on the product page. | Agent proposals and match suggestions in quick listing, after-stream screen, chat inbox, console stats. |
+| **1 — MVP** (about 6–8 weeks; the apps are built alongside hg-server against the contract and a mock server) | Platform (config, DB, migrations, sessions, SSE hub, jobs, storage). Accounts and staff roles. Catalog with spontaneous products, options, variants, stock, media. Live: shows (items listed on air from No.1), **media relay to YouTube with frame tap and preview (optional, D9)**, capture from the ring buffer or a screenshot, quick listing, pin, sold out, SSE feed, replay offsets, auto-hide. Checkout with holds; orders through shipping; one payment provider; Telegram alerts; email for paid and shipped. | Home (live banner, next stream), live page with SSE, product sheet and page, cart, checkout with hold timer and customs number, sign-in, order history. | Sign-in, stream setup (ingest URL and key), live console (relay preview, capture with step-back, quick listing, published list, pin, sold out, YouTube push status), order handling (inspection, customs check, ship, refund), product editing. |
+| **2 — Match and follow up** (about 3–4 weeks) | **Listing after the stream and the video source (5.8)**; **agent listing proposals (5.6)**: the `--agent` mode, `/internal-api`, speech-to-text; image matching (pgvector); recap; completion list; console stats per show; 1:1 chat; inspection media on the product page. | Recap page, chat, inspection section on the product page. | 방송 후 상품 등록 (YouTube player, screenshots, video frames), agent proposals and match suggestions in quick listing, after-stream screen, chat inbox, console stats. |
 | **3 — Later** | Kakao messages, stream reminders, YouTube chat, customs number lookup, reviews, analytics per item. | Reminders, reviews. | Analytics. |
 
 Suggested build order inside Phase 1. Each step ends with something working across the programs
@@ -797,7 +873,7 @@ involved:
    hg-server; `api/openapi.yaml` v0 and generated clients; migrations; staff sign-in in hg-studio.
 2. **Catalog:** products, options, variants, stock and media in hg-server; product editing in
    hg-studio; product page in storefront.
-3. **Broadcast relay:** media-relay container, ingest keys, copy to YouTube, frame ring buffer and
+3. **Broadcast relay (optional, D9):** ingest keys, copy to YouTube, frame ring buffer and
    preview, with a test stream from OBS; the YouTube push status in hg-studio.
 4. **Live listing:** shows, captures and quick listing in hg-server; stream setup
    and the live console in hg-studio.

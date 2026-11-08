@@ -10,7 +10,7 @@ the stream.
 |---|---|---|
 | [`hg-server/`](hg-server/README.md) | Go monolith: all business rules, PostgreSQL 18, background jobs | Phase 1 core built |
 | [`storefront/`](storefront/README.md) | Customer website (Korean, mobile first, server-rendered) | Home, live page, product page, sign-in, checkout, orders built |
-| [`hg-studio/`](hg-studio/README.md) | Staff web app, shown as **H-Global Studio** (Korean) | Stream setup, live console, orders, products, after-stream screen and staff built |
+| [`hg-studio/`](hg-studio/README.md) | Staff web app, shown as **H-Global Studio** (Korean) | Stream setup, live console, orders, products, after-stream screen (with stream deletion) and staff built |
 
 The apps talk to hg-server only through [`api/openapi.yaml`](api/openapi.yaml).
 
@@ -18,7 +18,7 @@ The apps talk to hg-server only through [`api/openapi.yaml`](api/openapi.yaml).
 
 | Document | Contents |
 |---|---|
-| [docs/plan/backend-plan.md](docs/plan/backend-plan.md) | System plan: three programs, data model, live commerce, broadcast relay, agent listing, decisions, phases |
+| [docs/plan/backend-plan.md](docs/plan/backend-plan.md) | System plan: three programs, data model, live commerce, optional broadcast relay (OBS), listing sources (manual, OBS stream, video), agent listing, decisions, phases |
 | [hg-server/README.md](hg-server/README.md) | How hg-server works, how to run and test it, configuration |
 | [hg-studio/README.md](hg-studio/README.md) | H-Global Studio screens, how to run it, the browser test |
 | [storefront/README.md](storefront/README.md) | Storefront screens, how it renders and calls hg-server, the browser test |
@@ -32,6 +32,7 @@ The apps talk to hg-server only through [`api/openapi.yaml`](api/openapi.yaml).
 ```bash
 docker compose -f deploy/compose.dev.yaml up --build
 # hg-server on http://localhost:8080, PostgreSQL 18 on localhost:5432
+# The relay for OBS (optional) listens on UDP 9000; set HG_YOUTUBE_STREAM_KEY to also push to YouTube
 # Studio sign-in: owner@hglobal.test / owner-password
 ```
 

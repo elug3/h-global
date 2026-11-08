@@ -22,6 +22,7 @@ decisions are in [`../docs/plan/backend-plan.md`](../docs/plan/backend-plan.md).
 | Products created on the spot: photo + price required, free-form options with swatch colors, every option combination becomes a variant | Built |
 | Stock: counted or "until sold out", holds that can never oversell, recently used option values | Built |
 | Streams (shows): no products prepared in advance; items are listed on air from No.1, numbers never change; one live show at a time | Built |
+| Deleting a show that is not live (`DELETE /studio-api/shows/{id}?products=keep\|delete`): its items, captures and their files go, orders stay; products are kept, or deleted (archived when ordered, left alone when another show lists them) | Built |
 | Capture upload and **quick listing in one transaction** (product, options, stock, photo, numbered item, viewer event) with idempotency | Built |
 | Pin "worn or held today", sold out, keep listed, auto-hide N days after the stream | Built |
 | Live feed to viewers (Server-Sent Events) with replay from `last_event_id`; stock changes pushed | Built |
@@ -32,12 +33,14 @@ decisions are in [`../docs/plan/backend-plan.md`](../docs/plan/backend-plan.md).
 | Payment provider interface, webhook verification and idempotency, late-payment auto refund | Built, with a **fake provider** until one is chosen (plan D2) |
 | Staff order feed (SSE); order search (number, recipient, phone), counts per status | Built |
 | Sales per stream (`GET /studio-api/shows/{id}/sales`): orders, units and sales per item | Built |
-| **Broadcast relay** (prototype): SRT ingest with a per-show passphrase, unchanged copy to YouTube, 2 fps frame buffer (120 s), MJPEG preview, capture from a buffered frame | Built ([docs/prototype/relay.md](../docs/prototype/relay.md)) |
+| **Broadcast relay** (prototype, optional: only for shows streamed with OBS): SRT ingest with a per-show passphrase, unchanged copy to YouTube, 2 fps frame buffer (120 s), MJPEG preview, capture from a buffered frame | Built ([docs/prototype/relay.md](../docs/prototype/relay.md)) |
+| Listing after the stream and the video source (yt-dlp or an uploaded recording), plan 5.8 | **Not built yet**: today an ended show takes no captures or listings |
 | YouTube Data API, hg-agent, 1:1 chat, Telegram/email, Kakao/SMS login, password reset, cart, reviews | **Not built yet** (see "Next") |
 
 ## Run it locally
 
-Requirements: Go 1.24+, PostgreSQL 18 (or Docker), and ffmpeg for the broadcast relay and its tests.
+Requirements: Go 1.24+, PostgreSQL 18 (or Docker), and ffmpeg (with SRT support) for the optional
+broadcast relay and its tests.
 
 ```bash
 # PostgreSQL 18 in Docker, with a hglobal_test database for the tests
@@ -89,7 +92,7 @@ hg-server -migrate     # apply migrations and exit
 | `HG_OWNER_EMAIL`, `HG_OWNER_PASSWORD` | (none) | Creates the first owner when there are no staff. |
 | `HG_HOLD_TTL` | `10m` | How long Buy now holds stock. |
 | `HG_VIRTUAL_ACCOUNT_TTL` | `24h` | Deposit deadline for virtual-account orders (stock stays held). |
-| `HG_STREAM_DELAY` | `10s` | Subtracted from capture times when computing replay offsets. |
+| `HG_STREAM_DELAY` | `10s` | Subtracted from the time of an uploaded screenshot when estimating its replay offset (relay frames use their exact time in the stream). |
 | `HG_SHIPPING_FEE_WON` | `0` | Flat shipping fee per order. |
 | `HG_STAFF_SESSION_TTL` | `12h` | Staff session lifetime. |
 | `HG_CUSTOMER_SESSION_TTL` | `720h` | Customer session lifetime (30 days). |
@@ -97,7 +100,7 @@ hg-server -migrate     # apply migrations and exit
 | `HG_PAYMENT_PROVIDER` | `fake` | Only `fake` exists until the provider is chosen. |
 | `HG_FAKE_PAYMENT_SECRET` | `dev-only-secret` | Signs fake webhooks. |
 | `HG_DEV_ROUTES` | `false` | Enables `/api/dev/payments/{id}/approve` and `/fail`. Never in production. |
-| `HG_RELAY_ENABLED` | `false` | Runs the broadcast relay for the live show (needs `ffmpeg`). |
+| `HG_RELAY_ENABLED` | `false` | Runs the broadcast relay for the live show (needs `ffmpeg`). Off: shows stream straight to YouTube and staff capture screenshots by hand (plan D9). |
 | `HG_RELAY_SECRET` | (none) | Derives per-show SRT passphrases. At least 16 characters; required with the relay. |
 | `HG_RELAY_LISTEN` | `0.0.0.0:9000` | SRT listen address (UDP). |
 | `HG_RELAY_PUBLIC_HOST` | `localhost:9000` | Host and port shown to the broadcaster. |
@@ -265,7 +268,7 @@ go vet ./...
 | `internal/app` `TestRoutesMatchOpenAPI` | Every route is in `api/openapi.yaml` and nothing extra is documented |
 | `internal/app` `TestJobsRunOnASmallPool` | Jobs cannot deadlock the connection pool |
 | `internal/catalog` | Variant combinations, validation, concurrent holds never oversell, stock bookkeeping, suggestions |
-| `internal/live` | YouTube links, numbering and reordering, quick listing rollback and idempotency, events, auto-hide |
+| `internal/live` | YouTube links, numbering on air from No.1, quick listing rollback and idempotency, events, auto-hide, deleting a show (keeping or deleting its products) |
 | `internal/checkout` | Hold expiry, unpaid-order expiry and late-payment refund, webhook signature and idempotency, virtual accounts |
 | `internal/platform/db` | PostgreSQL 18 (`uuidv7()`, virtual generated column), transactions and after-commit hooks |
 | `internal/relay` | Frame splitting, buffer window, ingest keys; with ffmpeg: **latency measurement** and wrong-passphrase rejection |
@@ -276,8 +279,8 @@ go vet ./...
 - **Docker image:** `hg-server/Dockerfile` builds a static binary on a distroless base;
   `deploy/compose.dev.yaml` runs it with PostgreSQL 18.
 - **Health:** `GET /healthz` pings the database (503 when it cannot).
-- **Relay:** the image includes ffmpeg; open UDP 9000 for SRT. The relay runs in the HTTP process
-  (its frame buffer is served there).
+- **Relay (optional):** the image includes ffmpeg; with `HG_RELAY_ENABLED=true`, open UDP 9000 for
+  SRT. The relay runs in the HTTP process (its frame buffer is served there).
 - **Logs:** JSON on stdout, one line per request.
 - **Backups:** the database and `HG_STORAGE_DIR` (plan section 10).
 - **Behind a proxy:** the apps proxy `/api` and `/studio-api` on their own origins (plan 3.3); set
@@ -285,12 +288,16 @@ go vet ./...
 
 ## Next
 
-In the order of the plan's build steps:
+In order:
 
-1. **Measure the relay on H-Global's server** with a real camera and YouTube
-   ([docs/prototype/relay.md](../docs/prototype/relay.md)).
-2. **YouTube Data API**: viewer count and actual start time.
-3. **Notifications**: Telegram alerts for staff, email for paid and shipped.
-4. **Payment provider** (plan D2): a real adapter behind `payment.Provider`, plus a reconcile job.
-5. **Customer sign-in with Kakao** (plan D3), saved addresses, cart.
-6. **Phase 2:** hg-agent listing proposals, image matching, 1:1 chat, console stats.
+1. **Listing after the stream** (plan 5.8): an ended show accepts captures and quick listing, with
+   the replay time from Studio's YouTube player; then the **video source** (yt-dlp or an uploaded
+   recording, frames with ffmpeg).
+2. **OBS as a per-show choice** (plan D9), and **measure the relay on H-Global's server** with a
+   real camera and YouTube ([docs/prototype/relay.md](../docs/prototype/relay.md)).
+3. **YouTube Data API**: viewer count and actual start time.
+4. **Notifications**: Telegram alerts for staff, email for paid and shipped.
+5. **Payment provider** (plan D2): a real adapter behind `payment.Provider`, plus a reconcile job.
+6. **Customer sign-in with Kakao** (plan D3), saved addresses, cart.
+7. **Phase 2:** hg-agent listing proposals (from the relay or the video), image matching, 1:1 chat,
+   console stats.

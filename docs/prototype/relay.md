@@ -2,6 +2,8 @@
 
 > Status: prototype, 2026-11-07. Built in hg-server (`internal/relay`). Answers plan section 5.5's
 > question: can frames reach hg-server faster than YouTube shows them?
+> Since 2026-11-08 the relay is **optional** (plan D9): only shows streamed with OBS use it. The
+> other listing sources (manual screenshots, the show's video) are in plan 5.8.
 
 ## Result
 
@@ -55,7 +57,8 @@ OBS / camera ── SRT (passphrase = show's ingest key) ──▶ ffmpeg #1 (in
 | Audio tap for speech-to-text | Not built | Phase 2, with hg-agent. |
 
 If ffmpeg #1 crashes, the broadcast to YouTube stops until it restarts (about 1 second, and the
-broadcaster's OBS reconnects). Keep OBS's direct-to-YouTube profile as the fallback (plan D9).
+broadcaster's OBS reconnects). Keep OBS's direct-to-YouTube profile as the fallback (plan D9);
+staff then capture screenshots by hand, or list from the video after the stream (plan 5.8).
 
 ## Try it
 
