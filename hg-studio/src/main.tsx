@@ -4,6 +4,7 @@ import { createBrowserRouter, Navigate, RouterProvider } from "react-router";
 import { AuthProvider, RequireAuth } from "./auth";
 import { Layout } from "./components/Layout";
 import { AfterShow } from "./pages/AfterShow";
+import { ListAfter } from "./pages/ListAfter";
 import { LiveConsole } from "./pages/LiveConsole";
 import { Login } from "./pages/Login";
 import { OrderDetail } from "./pages/OrderDetail";
@@ -18,11 +19,20 @@ import "./styles.css";
 const router = createBrowserRouter([
   { path: "/login", element: <Login /> },
   {
-    // The live console uses the whole screen, without the left rail.
+    // The live console and listing after the stream use the whole screen,
+    // without the left rail.
     path: "/shows/:id/live",
     element: (
       <RequireAuth>
         <LiveConsole />
+      </RequireAuth>
+    ),
+  },
+  {
+    path: "/shows/:id/list",
+    element: (
+      <RequireAuth>
+        <ListAfter />
       </RequireAuth>
     ),
   },

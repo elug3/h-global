@@ -123,9 +123,11 @@ func (s *Service) UpdateShow(ctx context.Context, id uuid.UUID, p ShowPatch) (Sh
 			return err
 		}
 		if daysChanged && sh.Status == ShowEnded && sh.EndedAt != nil {
+			// Items listed after the end count their days from their listing.
 			if _, err := s.DB.Q(ctx).Exec(ctx,
-				`UPDATE show_items SET hide_at = $2 WHERE show_id = $1 AND hidden_at IS NULL AND NOT keep_listed`,
-				id, sh.EndedAt.AddDate(0, 0, sh.DisplayDaysAfter)); err != nil {
+				`UPDATE show_items SET hide_at = greatest($2, published_at) + make_interval(days => $3)
+				 WHERE show_id = $1 AND hidden_at IS NULL AND NOT keep_listed`,
+				id, *sh.EndedAt, sh.DisplayDaysAfter); err != nil {
 				return err
 			}
 		}
@@ -409,22 +411,28 @@ func (s *Service) DeleteShow(ctx context.Context, id uuid.UUID, deleteProducts b
 	return res, err
 }
 
-// SaveCapture stores a captured frame (or photo) for a show.
-func (s *Service) SaveCapture(ctx context.Context, showID, staffID uuid.UUID, data []byte) (Capture, error) {
+// SaveCapture stores a captured frame (or photo) for a show. While the show
+// is live, its place in the stream is estimated from the time. After the
+// show, it is offsetSec: the second of the recording it was taken from (the
+// Studio player's time), or none.
+func (s *Service) SaveCapture(ctx context.Context, showID, staffID uuid.UUID, data []byte, offsetSec *int) (Capture, error) {
 	sh, err := s.Store.show(ctx, showID, false)
 	if err != nil {
 		return Capture{}, err
 	}
+	offset := s.offset(sh, s.now())
 	if sh.Status == ShowEnded {
-		return Capture{}, apperr.Conflict("show_ended", "the show has ended")
+		if offsetSec != nil && *offsetSec < 0 {
+			return Capture{}, apperr.Invalid("invalid_offset", "offset_sec is 0 or more")
+		}
+		offset = offsetSec
 	}
-	at := s.now()
 	f, err := upload.StoreOriginalImage(ctx, s.Storage, storage.CapturePrefix, data)
 	if err != nil {
 		return Capture{}, err
 	}
 	c := Capture{ID: ids.New(), ShowID: showID, ObjectKey: f.Key, ContentType: f.ContentType,
-		Width: f.Width, Height: f.Height, BroadcastOffsetSec: s.offset(sh, at), Source: "upload", CreatedBy: &staffID}
+		Width: f.Width, Height: f.Height, BroadcastOffsetSec: offset, Source: "upload", CreatedBy: &staffID}
 	if err := s.Store.insertCapture(ctx, c); err != nil {
 		_ = s.Storage.Delete(context.WithoutCancel(ctx), f.Key)
 		return Capture{}, err
@@ -513,9 +521,11 @@ func (s *Service) Capture(ctx context.Context, id uuid.UUID) (Capture, error) {
 	return c, nil
 }
 
-// QuickList publishes an item during a live show in one transaction: the
-// product (with options, variants, stock and photo), the numbered item and
-// the viewer event commit together or not at all.
+// QuickList publishes an item in one transaction: the product (with options,
+// variants, stock and photo), the numbered item and the viewer event commit
+// together or not at all. It works while the show is live and after it ends
+// (listing from the recording); an item listed after the end is on sale for
+// the show's display days from its listing.
 func (s *Service) QuickList(ctx context.Context, showID, staffID uuid.UUID, in QuickListInput) (StudioItem, error) {
 	if in.IdempotencyKey != "" {
 		if it, ok, err := s.Store.itemByKey(ctx, showID, in.IdempotencyKey); err != nil || ok {
@@ -563,8 +573,8 @@ func (s *Service) QuickList(ctx context.Context, showID, staffID uuid.UUID, in Q
 		if err != nil {
 			return err
 		}
-		if sh.Status != ShowLive {
-			return apperr.Conflict("show_not_live", "items can be listed on air only while the show is live")
+		if sh.Status != ShowLive && sh.Status != ShowEnded {
+			return apperr.Conflict("show_not_live", "items can be listed once the show is live")
 		}
 		if in.IdempotencyKey != "" {
 			if prev, ok, err := s.Store.itemByKey(ctx, showID, in.IdempotencyKey); err != nil || ok {
@@ -623,6 +633,13 @@ func (s *Service) QuickList(ctx context.Context, showID, staffID uuid.UUID, in Q
 		}
 		if err := s.Store.insertItem(ctx, it, in.IdempotencyKey); err != nil {
 			return err
+		}
+		if sh.Status == ShowEnded {
+			if _, err := s.DB.Q(ctx).Exec(ctx,
+				`UPDATE show_items SET hide_at = published_at + make_interval(days => $2) WHERE id = $1`,
+				it.ID, sh.DisplayDaysAfter); err != nil {
+				return err
+			}
 		}
 		sh.NextNumber++
 		if err := s.Store.saveShow(ctx, sh); err != nil {
@@ -703,7 +720,11 @@ func (s *Service) SetKeepListed(ctx context.Context, itemID uuid.UUID, keep bool
 		}
 		var hideAt *time.Time
 		if !keep && sh.EndedAt != nil {
-			t := sh.EndedAt.AddDate(0, 0, sh.DisplayDaysAfter)
+			from := *sh.EndedAt
+			if cur.PublishedAt.After(from) { // listed after the end
+				from = cur.PublishedAt
+			}
+			t := from.AddDate(0, 0, sh.DisplayDaysAfter)
 			hideAt = &t
 		}
 		if _, err := s.DB.Q(ctx).Exec(ctx,

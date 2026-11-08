@@ -47,6 +47,11 @@ export function AfterShow() {
         </div>
         <StatusTag status={sh.status} />
         <div className="grow" />
+        {ended && (
+          <Link className="btn btn-primary btn-sm" to={`/shows/${id}/list`}>
+            {t.after.listAfter}
+          </Link>
+        )}
         <Link className="btn btn-secondary btn-sm" to={`/shows/${id}/setup`}>
           {t.setup.title}
         </Link>

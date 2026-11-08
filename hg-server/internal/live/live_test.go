@@ -140,7 +140,7 @@ func TestQuickListPublishesInOneTransaction(t *testing.T) {
 	sh := f.liveShow(t)
 	f.now = f.now.Add(42 * time.Second)
 
-	c, err := f.live.SaveCapture(ctx, sh.ID, f.staff, pngBytes(t, 320, 180))
+	c, err := f.live.SaveCapture(ctx, sh.ID, f.staff, pngBytes(t, 320, 180), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -295,7 +295,7 @@ func TestDeleteShow(t *testing.T) {
 
 	// A draft show goes with its captures.
 	sh, _ := f.live.CreateShow(ctx, f.staff, live.NewShow{Title: "Draft"})
-	if _, err := f.live.SaveCapture(ctx, sh.ID, f.staff, pngBytes(t, 40, 30)); err != nil {
+	if _, err := f.live.SaveCapture(ctx, sh.ID, f.staff, pngBytes(t, 40, 30), nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.live.DeleteShow(ctx, sh.ID, false); err != nil {
@@ -380,7 +380,7 @@ func TestDeleteShowWithProducts(t *testing.T) {
 // listCaptured captures a frame and lists it as a new product on a live show.
 func (f *fixture) listCaptured(t *testing.T, showID uuid.UUID) uuid.UUID {
 	ctx := context.Background()
-	c, err := f.live.SaveCapture(ctx, showID, f.staff, pngBytes(t, 320, 180))
+	c, err := f.live.SaveCapture(ctx, showID, f.staff, pngBytes(t, 320, 180), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -393,4 +393,71 @@ func (f *fixture) listCaptured(t *testing.T, showID uuid.UUID) uuid.UUID {
 		t.Fatal(err)
 	}
 	return it.Product.ID
+}
+
+func TestListAfterShow(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	sh := f.liveShow(t)
+	first := f.listCaptured(t, sh.ID)
+	if _, err := f.live.End(ctx, sh.ID); err != nil {
+		t.Fatal(err)
+	}
+	// The show ended five days ago; its sale period (4 days) is over.
+	if _, err := f.db.Pool.Exec(ctx, `UPDATE shows SET ended_at = now() - interval '5 days' WHERE id = $1`, sh.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.Pool.Exec(ctx, `UPDATE show_items SET published_at = now() - interval '6 days' WHERE show_id = $1`, sh.ID); err != nil {
+		t.Fatal(err)
+	}
+	days := 4
+	if _, err := f.live.UpdateShow(ctx, sh.ID, live.ShowPatch{DisplayDaysAfter: &days}); err != nil {
+		t.Fatal(err)
+	}
+
+	// A screenshot from the recording keeps the player's time.
+	at := 754
+	c, err := f.live.SaveCapture(ctx, sh.ID, f.staff, pngBytes(t, 320, 180), &at)
+	if err != nil || c.BroadcastOffsetSec == nil || *c.BroadcastOffsetSec != 754 || c.Source != "upload" {
+		t.Fatalf("capture after the show: %+v %v", c, err)
+	}
+	price := int64(25_000)
+	it, err := f.live.QuickList(ctx, sh.ID, f.staff, live.QuickListInput{
+		CaptureID: &c.ID, PriceWon: &price, Stock: catalog.NewStock{Qty: 2}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Numbering continues; the item is on sale for the show's days from now.
+	soon := time.Now().AddDate(0, 0, days)
+	if it.Number != 2 || it.BroadcastOffsetSec == nil || *it.BroadcastOffsetSec != 754 ||
+		it.HideAt == nil || it.HideAt.Before(soon.Add(-time.Minute)) || it.HideAt.After(soon.Add(time.Minute)) {
+		t.Fatalf("item after the show: number=%d offset=%v hide_at=%v", it.Number, it.BroadcastOffsetSec, it.HideAt)
+	}
+	if n, err := f.live.HideDue(ctx); err != nil || n != 1 {
+		t.Fatalf("hide due: %d %v", n, err)
+	}
+	if p, _ := f.catalog.Get(ctx, first); p.Status != catalog.StatusHidden {
+		t.Fatalf("item listed on air: %s", p.Status)
+	}
+	if p, _ := f.catalog.Get(ctx, it.Product.ID); p.Status != catalog.StatusLive {
+		t.Fatalf("item listed after: %s", p.Status)
+	}
+	// Undoing 계속 판매 gives back the same hide time.
+	if _, err := f.live.SetKeepListed(ctx, it.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	again, err := f.live.SetKeepListed(ctx, it.ID, false)
+	if err != nil || again.HideAt == nil || !again.HideAt.Equal(*it.HideAt) {
+		t.Fatalf("keep listed off: %v %v (was %v)", again.HideAt, err, it.HideAt)
+	}
+	view, _ := f.live.PublicShow(ctx, sh.ID)
+	if len(view.Items) != 2 {
+		t.Fatalf("storefront items: %d", len(view.Items))
+	}
+
+	// A show that has not started takes no listing.
+	draft, _ := f.live.CreateShow(ctx, f.staff, live.NewShow{Title: "Draft"})
+	if _, err := f.live.QuickList(ctx, draft.ID, f.staff, live.QuickListInput{ProductID: &first}); !apperr.Is(err, "show_not_live") {
+		t.Fatalf("draft show: %v", err)
+	}
 }

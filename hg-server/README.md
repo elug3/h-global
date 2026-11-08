@@ -34,7 +34,8 @@ decisions are in [`../docs/plan/backend-plan.md`](../docs/plan/backend-plan.md).
 | Staff order feed (SSE); order search (number, recipient, phone), counts per status | Built |
 | Sales per stream (`GET /studio-api/shows/{id}/sales`): orders, units and sales per item | Built |
 | **Broadcast relay** (prototype, optional: only for shows streamed with OBS): SRT ingest with a per-show passphrase, unchanged copy to YouTube, 2 fps frame buffer (120 s), MJPEG preview, capture from a buffered frame | Built ([docs/prototype/relay.md](../docs/prototype/relay.md)) |
-| Listing after the stream and the video source (yt-dlp or an uploaded recording), plan 5.8 | **Not built yet**: today an ended show takes no captures or listings |
+| Listing after the stream: an ended show takes screenshots with their time in the recording (`offset_sec`) and quick listing; numbers continue; each item is on sale for the show's days from its listing (plan 5.8) | Built |
+| The video source (yt-dlp or an uploaded recording, frames with ffmpeg), plan 5.8 | **Not built yet** |
 | YouTube Data API, hg-agent, 1:1 chat, Telegram/email, Kakao/SMS login, password reset, cart, reviews | **Not built yet** (see "Next") |
 
 ## Run it locally
@@ -164,7 +165,8 @@ Each module has `model.go` (types and rules), `service.go` (use cases), `postgre
 ### Quick listing (`POST /studio-api/shows/{id}/items/quick`)
 
 1. Studio uploads a frame: `POST /studio-api/shows/{id}/captures` stores it unchanged and records
-   its offset in the stream.
+   its offset in the stream (estimated while live; after the show, the `offset_sec` Studio sends
+   from its YouTube player). Quick listing works while the show is live and after it ends.
 2. Quick listing crops the frame, re-encodes it as JPEG and stores it as a public photo. This is
    **before** the transaction, because it is slow.
 3. One transaction locks the show row (listings in one show are serialized), takes `next_number`,
@@ -290,9 +292,8 @@ go vet ./...
 
 In order:
 
-1. **Listing after the stream** (plan 5.8): an ended show accepts captures and quick listing, with
-   the replay time from Studio's YouTube player; then the **video source** (yt-dlp or an uploaded
-   recording, frames with ffmpeg).
+1. **The video source** (plan 5.8): yt-dlp or an uploaded recording, frames with ffmpeg, browsed
+   in Studio's 방송 후 상품 등록 like the relay's buffer.
 2. **OBS as a per-show choice** (plan D9), and **measure the relay on H-Global's server** with a
    real camera and YouTube ([docs/prototype/relay.md](../docs/prototype/relay.md)).
 3. **YouTube Data API**: viewer count and actual start time.

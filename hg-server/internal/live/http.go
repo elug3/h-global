@@ -176,11 +176,19 @@ func (h *Handler) saveCapture(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	var offset *int
+	if r.URL.Query().Get("offset_sec") != "" {
+		sec, err := httpx.QueryInt(r, "offset_sec", 0, 0, 24*3600)
+		if err != nil {
+			return err
+		}
+		offset = &sec
+	}
 	data, _, err := upload.Read(r, upload.MaxImageBytes)
 	if err != nil {
 		return err
 	}
-	c, err := h.Svc.SaveCapture(r.Context(), id, auth.MustPrincipal(r.Context()).ID, data)
+	c, err := h.Svc.SaveCapture(r.Context(), id, auth.MustPrincipal(r.Context()).ID, data, offset)
 	if err != nil {
 		return err
 	}

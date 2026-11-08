@@ -10,7 +10,7 @@ the stream.
 |---|---|---|
 | [`hg-server/`](hg-server/README.md) | Go monolith: all business rules, PostgreSQL 18, background jobs | Phase 1 core built |
 | [`storefront/`](storefront/README.md) | Customer website (Korean, mobile first, server-rendered) | Home, live page, product page, sign-in, checkout, orders built |
-| [`hg-studio/`](hg-studio/README.md) | Staff web app, shown as **H-Global Studio** (Korean) | Stream setup, live console, orders, products, after-stream screen (with stream deletion) and staff built |
+| [`hg-studio/`](hg-studio/README.md) | Staff web app, shown as **H-Global Studio** (Korean) | Stream setup, live console, orders, products, after-stream screen (with listing after the stream and stream deletion) and staff built |
 
 The apps talk to hg-server only through [`api/openapi.yaml`](api/openapi.yaml).
 

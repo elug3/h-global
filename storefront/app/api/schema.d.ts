@@ -1379,12 +1379,15 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Upload a captured frame. Role: cs or higher.
-         * @description Stored unchanged (JPEG or PNG). broadcast_offset_sec is set while the show is live.
+         * Upload a captured frame or screenshot. Role: cs or higher.
+         * @description Stored unchanged (JPEG or PNG). While the show is live, broadcast_offset_sec is estimated from the time; after it ends, it is offset_sec (or null).
          */
         post: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description After the show: the second of the recording the screenshot is from (the Studio player's time). Ignored while live. */
+                    offset_sec?: number;
+                };
                 header?: never;
                 path: {
                     id: string;
@@ -1537,8 +1540,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Quick listing: publish an item on air. Role: cs or higher.
-         * @description One transaction: product, options, variants, stock, photo, numbered item and the viewer event commit together or not at all. 409 show_not_live, already_in_show.
+         * Quick listing: publish an item, on air or after the show from its recording. Role: cs or higher.
+         * @description One transaction: product, options, variants, stock, photo, numbered item and the viewer event commit together or not at all. Works while the show is live and after it ends; numbers continue. An item listed after the end is hidden display_days_after days after its listing. 409 show_not_live (draft or scheduled), already_in_show.
          */
         post: {
             parameters: {

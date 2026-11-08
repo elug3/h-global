@@ -73,7 +73,12 @@ A live show cannot be deleted. The show, its items and captures go; orders stay.
 **방송 삭제** on stream setup (draft or scheduled) and **방송 기록 삭제** on the after-stream
 screen (ended), which asks whether to keep or delete the products (5.7).
 
-**Not built yet:** listing after the stream and the video source (5.8), OBS as a per-show choice
+**Listing after the stream (2026-11-08):** an ended show takes screenshots with the time in the
+recording (`POST /studio-api/shows/{id}/captures?offset_sec=`) and quick listing; numbers
+continue, and each item is on sale for `display_days_after` days from its listing. Studio's
+**방송 후 상품 등록** (`/shows/:id/list`) embeds the YouTube video (5.8).
+
+**Not built yet:** the video source (5.8), OBS as a per-show choice
 (D9; today the relay is a server setting), YouTube Data API, hg-agent (5.6),
 notifications, a real payment provider (D2), Kakao sign-in (D3), saved addresses on the account
 (kept on the device for now), cart, reviews, 1:1 chat, the internal API, the recap share image
@@ -320,8 +325,8 @@ available = unlimited until marked sold out          (stock_mode = until_sold_ou
   new product from a frame; `matched` is an existing catalog product shown again on air.
 - An item takes `next_number` inside its publishing transaction.
 - Ending a show sets `hide_at = ended_at + display_days_after` on every item not `keep_listed`.
-- **Today items are listed only while the show is live**, and an ended show takes no captures.
-  Listing after the stream (manual or video) is planned (5.8).
+- Items are listed while the show is live and after it ends (5.8); a draft or scheduled show
+  takes none. An item listed after the end gets `hide_at = published_at + display_days_after`.
 
 ### 5.2 Quick listing (the core flow)
 
@@ -667,21 +672,24 @@ choose the source.
 
 | Source | Frames from | When | Replay time | Status |
 |---|---|---|---|---|
-| **Manual** | A screenshot or photo staff paste or upload; or a product made on the 상품 screen without a show | During the stream; after it (planned) | During: time since `started_at` minus `HG_STREAM_DELAY` (estimate). After: the second the YouTube player in Studio is paused at (exact) | Built during the stream |
+| **Manual** | A screenshot or photo staff paste or upload; or a product made on the 상품 screen without a show | During the stream and after it | During: time since `started_at` minus `HG_STREAM_DELAY` (estimate). After: the second the YouTube player in Studio is paused at (exact) | Built |
 | **OBS stream** | The relay's ring buffer (5.5) | While live | The frame's time in the stream (exact) | Built (prototype) |
 | **Video** | The show's recording: downloaded with yt-dlp from its YouTube link, or the MP4 uploaded from YouTube Studio | After the stream | The frame's time in the video (exact) | Planned |
 
-**Listing after the stream (planned).** An ended show accepts captures and quick listing (today
-refused with `show_ended` / `show_not_live`):
+**Listing after the stream (built 2026-11-08).** An ended show accepts captures and quick listing
+(a draft or scheduled show still answers `show_not_live`):
 
 - Numbers continue from `next_number`; the recap and sales include the new items.
-- An item listed after the end needs its own sale period, because `ended_at + display_days_after`
-  may already be past. Proposal: `hide_at = published_at + display_days_after`, or 계속 판매. To be
-  confirmed.
-- Manual: Studio's "방송 후 상품 등록" screen embeds the show's YouTube video. Staff pause at a
-  product, paste a screenshot (the browser cannot read frames from YouTube's player), and the
-  player's current time becomes the capture's `broadcast_offset_sec`.
-- Video: captures get `source = video` and the frame's time in the video as the offset.
+- An item listed after the end gets its own sale period, because `ended_at + display_days_after`
+  may already be past: `hide_at = published_at + display_days_after` (decided 2026-11-08). 계속
+  판매 works as for any item. Changing the show's days moves each item's hide time from
+  `greatest(ended_at, published_at)`.
+- Manual: Studio's "방송 후 상품 등록" screen (`/shows/:id/list`) embeds the show's YouTube video
+  (IFrame Player API) with 1 s and 5 s steps. Staff pause at a product, take a screenshot with the
+  system's tool and paste it (the browser cannot read frames from YouTube's player); the player's
+  time is sent as `offset_sec` and becomes the capture's `broadcast_offset_sec`. Without a YouTube
+  link, staff type the time or leave it empty (no replay time).
+- Video (planned): captures get `source = video` and the frame's time in the video as the offset.
 
 **The video source (planned).**
 
@@ -815,7 +823,7 @@ below are relative to those prefixes. The full contract lives in `api/openapi.ya
 
 | Area | storefront → `/api` | hg-studio → `/studio-api` |
 |---|---|---|
-| Live | `GET /shows/current`, `GET /shows/{id}`, `GET /shows/{id}/events` (SSE), `GET /shows/{id}/recap`, `GET /shows` (ended) | `GET/POST /shows`, `GET/PATCH/DELETE /shows/{id}` (delete: `?products=keep\|delete`), `POST /shows/{id}/start`, `/end`, `GET /shows/{id}/events` (SSE), `GET /shows/{id}/sales`; relay: `GET /shows/{id}/ingest`, `POST /shows/{id}/ingest/rotate`, `GET /shows/{id}/relay`, `/preview` (MJPEG), `/frames`, `/frames/{seq}`, `POST /shows/{id}/captures/relay`; `POST /shows/{id}/captures` (upload), `POST /shows/{id}/items/quick` (optional `proposal_id`, Phase 2), `POST /items/{id}/pin`, `/unpin`, `/sold-out`, `PATCH /items/{id}`; planned: video frames (5.8), `GET /shows/{id}/proposals`, `POST /proposals/{id}/dismiss`, `/retry` (Phase 2) |
+| Live | `GET /shows/current`, `GET /shows/{id}`, `GET /shows/{id}/events` (SSE), `GET /shows/{id}/recap`, `GET /shows` (ended) | `GET/POST /shows`, `GET/PATCH/DELETE /shows/{id}` (delete: `?products=keep\|delete`), `POST /shows/{id}/start`, `/end`, `GET /shows/{id}/events` (SSE), `GET /shows/{id}/sales`; relay: `GET /shows/{id}/ingest`, `POST /shows/{id}/ingest/rotate`, `GET /shows/{id}/relay`, `/preview` (MJPEG), `/frames`, `/frames/{seq}`, `POST /shows/{id}/captures/relay`; `POST /shows/{id}/captures` (upload; `?offset_sec=` after the show), `POST /shows/{id}/items/quick` (live or ended) (optional `proposal_id`, Phase 2), `POST /items/{id}/pin`, `/unpin`, `/sold-out`, `PATCH /items/{id}`; planned: video frames (5.8), `GET /shows/{id}/proposals`, `POST /proposals/{id}/dismiss`, `/retry` (Phase 2) |
 | Catalog | `GET /products`, `GET /products/{id}` (incl. broadcasts and inspection media) | `GET/POST /products` (`?incomplete=true` for the completion list), `PATCH /products/{id}`, variants, stock, media upload, `GET /catalog/suggestions` |
 | Checkout | `GET/PUT /cart`, `POST /checkout` (Buy now / from cart, takes holds), `POST /checkout/{id}/pay` | — |
 | Orders | `GET /orders`, `GET /orders/{id}`, `POST /orders/{id}/cancel` | `GET /orders`, `POST /orders/{id}/inspection`, `/customs-check`, `/ship`, `/deliver`, `/refund`, `GET /orders/events` (SSE) |
@@ -863,7 +871,7 @@ Migrations are plain SQL files in `migrations/`, applied in order on startup and
 |---|---|---|---|
 | **0 — Decide** (with the 11/08 design review) | Answer D1–D10. Agree this plan and `api/openapi.yaml` v0. | Design draft approved | Design draft approved |
 | **1 — MVP** (about 6–8 weeks; the apps are built alongside hg-server against the contract and a mock server) | Platform (config, DB, migrations, sessions, SSE hub, jobs, storage). Accounts and staff roles. Catalog with spontaneous products, options, variants, stock, media. Live: shows (items listed on air from No.1), **media relay to YouTube with frame tap and preview (optional, D9)**, capture from the ring buffer or a screenshot, quick listing, pin, sold out, SSE feed, replay offsets, auto-hide. Checkout with holds; orders through shipping; one payment provider; Telegram alerts; email for paid and shipped. | Home (live banner, next stream), live page with SSE, product sheet and page, cart, checkout with hold timer and customs number, sign-in, order history. | Sign-in, stream setup (ingest URL and key), live console (relay preview, capture with step-back, quick listing, published list, pin, sold out, YouTube push status), order handling (inspection, customs check, ship, refund), product editing. |
-| **2 — Match and follow up** (about 3–4 weeks) | **Listing after the stream and the video source (5.8)**; **agent listing proposals (5.6)**: the `--agent` mode, `/internal-api`, speech-to-text; image matching (pgvector); recap; completion list; console stats per show; 1:1 chat; inspection media on the product page. | Recap page, chat, inspection section on the product page. | 방송 후 상품 등록 (YouTube player, screenshots, video frames), agent proposals and match suggestions in quick listing, after-stream screen, chat inbox, console stats. |
+| **2 — Match and follow up** (about 3–4 weeks) | **The video source (5.8)**; **agent listing proposals (5.6)**: the `--agent` mode, `/internal-api`, speech-to-text; image matching (pgvector); recap; completion list; console stats per show; 1:1 chat; inspection media on the product page. | Recap page, chat, inspection section on the product page. | video frames in 방송 후 상품 등록, agent proposals and match suggestions in quick listing, after-stream screen, chat inbox, console stats. |
 | **3 — Later** | Kakao messages, stream reminders, YouTube chat, customs number lookup, reviews, analytics per item. | Reminders, reviews. | Analytics. |
 
 Suggested build order inside Phase 1. Each step ends with something working across the programs

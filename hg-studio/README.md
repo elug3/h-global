@@ -14,14 +14,14 @@ It talks only to hg-server's `/studio-api`, typed from [`../api/openapi.yaml`](.
 | 방송 준비 (stream setup) | `/shows/:id/setup` | Title, YouTube link, schedule, host, days on sale after the stream, "공개 예정" toggle; OBS ingest URL with copy and key rotation (when the server runs the relay; OBS is optional); **방송 중 상품 등록**: how listing works on air (nothing is prepared in advance; the first product listed is No.1) and recently used colors and sizes; 방송 시작. Managers can **방송 삭제** a draft or scheduled stream (with its captures). |
 | 라이브 콘솔 (live console) | `/shows/:id/live` | Three columns, no page changes during a stream: **방송 화면** (relay preview, 캡처 with Space, 직전 장면에서 고르기 when the show streams with OBS; otherwise paste Ctrl+V or file upload of a screenshot; recent captures) · **빠른 등록** (drag to crop, name, price, color and size chips from recently used values or new ones with a swatch color, quantity or "수량 모름", publish as the next number, retry-safe) · **등록 상품** (newest first, sold/stock, pin "오늘 착용/소지", price edit, 품절 처리). Top bar: LIVE timer, relay and YouTube push status, 방송 종료. Live updates over SSE. |
 | 방송 후 정리 (after the stream) | `/shows/:id/after` | Sales of this stream (판매액, 주문, 수량, 결제 대기, 취소·환불, 방송 시간) and per item; **계속 판매** per item and the hide date of the others; **방송 후 판매 기간** (changing it moves the hide dates); **정보 입력이 필요한 상품** (no real name or no description yet) with a link to fill them in; **다시보기 공유**: the KakaoTalk post text (items, prices, time in the replay, sale end) to copy. Managers can **방송 기록 삭제** an ended stream, choosing **상품은 남기기** (products stay as they are) or **상품도 삭제** (products deleted; ordered ones archived, ones in another stream left alone). |
+| 방송 후 상품 등록 (listing after the stream) | `/shows/:id/list` | Opened from 방송 후 정리 of an ended stream. The stream's YouTube video with 1 s / 5 s steps; pause at a product, take a screenshot with the system's tool and paste it (Ctrl+V) or upload a file, and the player's time becomes the item's time in the replay (or type the time when there is no YouTube link). Then the console's 빠른 등록 and 등록 상품: numbers continue, and each item is on sale for the stream's days from its listing. |
 | 주문 (orders) | `/orders` | Tabs by status with counts (default **처리 필요** = 결제 완료, 검수 중, 통관 확인), search by order number, recipient or phone, live updates; the menu badge shows orders waiting for staff. |
 | 주문 상세 (order) | `/orders/:id` | Progress (결제 → 검수 → 통관 확인 → 배송 → 배송 완료 → 구매 확정), items and amounts, address with 개인통관고유부호 check, payment, history. **다음 할 일** panel: upload inspection photos/videos and finish inspection, confirm the customs code, ship with carrier and tracking number, mark delivered, close. **주문 취소** (manager): refund, with stock returned before shipping. |
 | 상품 (products) | `/products` | Search, status filter, "정보 미완성만"; **새 상품** with colors, sizes and quantity. |
 | 상품 편집 (product) | `/products/:id` | Name, price, status, description, specs, tags; photos (first is the main one); inspection photos and videos; price, stock mode, stock and sold out per option, or the whole product sold out. |
 | 직원 (staff) | `/staff` | Owners only: add staff, change role, turn an account off, reset a password. |
 
-Coming later: **방송 후 상품 등록**, listing products after the stream from the YouTube video
-(screenshots, then frames of the recording; plan 5.8), OBS as a per-stream choice (plan D9), chat
+Coming later: frames of the recording in 방송 후 상품 등록 (the video source, plan 5.8), OBS as a per-stream choice (plan D9), chat
 (needs hg-server's chat), viewer count (needs the YouTube Data API), the recap share image, and
 editing a product's options after it is created.
 
@@ -69,8 +69,8 @@ src/
   lib/                   format (₩, dates), hooks (load, SSE, debounce, interval)
   components/            Layout (left rail), Icon, ui (LIVE, No. badge, swatch, stepper, toggle),
                          OptionPicker, Gallery, product and order helpers
-  components/console/    StreamPanel, CropImage, QuickListPanel, PublishedList
-  pages/                 Login, Shows, ShowSetup, LiveConsole, AfterShow, Orders, OrderDetail,
+  components/console/    StreamPanel, VideoPanel, CropImage, QuickListPanel, PublishedList
+  pages/                 Login, Shows, ShowSetup, LiveConsole, ListAfter, AfterShow, Orders, OrderDetail,
                          Products, ProductEdit, StaffPage
 e2e/                     Playwright tests
 ```

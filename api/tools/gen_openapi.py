@@ -278,16 +278,19 @@ op("POST", "/studio-api/shows/{id}/start", "studio-live", "Go live." + role("cs"
 op("POST", "/studio-api/shows/{id}/end", "studio-live", "End the show." + role("cs"), resp(ref("Show")), STAFF,
    desc="Items not kept listed are hidden display_days_after days later.")
 op("GET", "/studio-api/shows/{id}/events", "studio-live", "Show event stream (staff)." + role("cs"), SSE, STAFF)
-op("POST", "/studio-api/shows/{id}/captures", "studio-live", "Upload a captured frame." + role("cs"), resp(ref("Capture"), "Created", "201"), STAFF,
-   request=upload_body({}), desc="Stored unchanged (JPEG or PNG). broadcast_offset_sec is set while the show is live.")
+op("POST", "/studio-api/shows/{id}/captures", "studio-live", "Upload a captured frame or screenshot." + role("cs"), resp(ref("Capture"), "Created", "201"), STAFF,
+   request=upload_body({}),
+   params=[q("offset_sec", I(minimum=0, maximum=86400), "After the show: the second of the recording the screenshot is from (the Studio player's time). Ignored while live.")],
+   desc="Stored unchanged (JPEG or PNG). While the show is live, broadcast_offset_sec is estimated from the time; after it ends, it is offset_sec (or null).")
 op("GET", "/studio-api/captures/{id}", "studio-live", "Capture details." + role("cs"), resp(ref("Capture")), STAFF)
 op("GET", "/studio-api/captures/{id}/image", "studio-live", "Capture image." + role("cs"),
    {"200": {"description": "The image", "content": {"image/jpeg": {}, "image/png": {}}}}, STAFF)
-op("POST", "/studio-api/shows/{id}/items/quick", "studio-live", "Quick listing: publish an item on air." + role("cs"),
+op("POST", "/studio-api/shows/{id}/items/quick", "studio-live", "Quick listing: publish an item, on air or after the show from its recording." + role("cs"),
    resp(ref("StudioItem"), "Created", "201"), STAFF, request=body(ref("QuickListInput")),
    params=[{"name": "Idempotency-Key", "in": "header", "schema": S(maxLength=100), "description": "A retry with the same key returns the same item."}],
    desc="One transaction: product, options, variants, stock, photo, numbered item and the viewer event commit together or not at all. "
-        "409 show_not_live, already_in_show.")
+        "Works while the show is live and after it ends; numbers continue. An item listed after the end is hidden "
+        "display_days_after days after its listing. 409 show_not_live (draft or scheduled), already_in_show.")
 op("POST", "/studio-api/items/{id}/pin", "studio-live", "Pin as worn or held today." + role("cs"), resp(ref("StudioItem")), STAFF)
 op("POST", "/studio-api/items/{id}/unpin", "studio-live", "Unpin." + role("cs"), resp(ref("StudioItem")), STAFF)
 op("POST", "/studio-api/items/{id}/sold-out", "studio-live", "Mark the item's product sold out." + role("cs"), resp(ref("StudioItem")), STAFF)

@@ -172,6 +172,9 @@ kbd { font-family: inherit; font-size: 12px; font-weight: 600; background: rgba(
 .preview img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .preview-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: #9a9a9a; text-align: center; padding: 24px; }
 .preview-tag { position: absolute; top: 10px; left: 10px; }
+.player, .player iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.seek { gap: 6px; }
+.steps-hint { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px; }
 .frames { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .frame, .capture { position: relative; border: 2px solid transparent; padding: 0; border-radius: 8px; overflow: hidden; background: #181818; cursor: pointer; aspect-ratio: 16 / 9; }
 .frame img, .capture img { width: 100%; height: 100%; object-fit: cover; display: block; }
