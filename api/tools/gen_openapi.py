@@ -96,8 +96,16 @@ schemas = {
       "last_event_id": I("Open /events from this id to miss nothing.", format="int64")})]},
   "StudioShow": {"allOf": [ref("Show"), obj({"watch_url": S(), "items": arr(ref("StudioItem")), "last_event_id": I(format="int64")})]},
   "Capture": obj({"id": UUID, "show_id": UUID, "content_type": S(), "width": I(), "height": I(),
-      "broadcast_offset_sec": nullable(I()), "source": S(enum=["upload", "relay"]), "created_by": nullable(UUID),
+      "broadcast_offset_sec": nullable(I()), "source": S(enum=["upload", "relay", "video"]), "created_by": nullable(UUID),
       "created_at": TIME, "image_url": S("Staff-only image route.")}),
+  "ShowVideo": obj({"show_id": UUID, "source": S(enum=["youtube", "upload"]),
+      "status": S(enum=["queued", "processing", "ready", "failed"]),
+      "stage": S("While processing.", enum=["", "downloading", "extracting"]), "progress_pct": I(minimum=0, maximum=100),
+      "duration_sec": nullable(I()), "frame_count": I("Frame n is second n of the recording (0 to frame_count-1)."),
+      "version": I("Changes with every start; add ?v=<version> to frame URLs."), "error": S("Why it failed."),
+      "created_at": TIME, "updated_at": TIME},
+      ["show_id", "source", "status", "stage", "progress_pct", "duration_sec", "frame_count", "version", "error", "created_at", "updated_at"],
+      desc="A show's recording, made into one frame a second for listing after the stream (plan 5.8)."),
   "Crop": obj({"x": I(), "y": I(), "w": I(minimum=16), "h": I(minimum=16)}, ["x", "y", "w", "h"]),
   "QuickListInput": obj({
       "capture_id": UUID, "crop": ref("Crop"), "product_id": UUID, "title": S("Defaults to 'Live #<number>'."),
@@ -201,6 +209,7 @@ P = {  # path parameters
   "media_id": {"name": "media_id", "in": "path", "required": True, "schema": UUID},
   "item_id": {"name": "item_id", "in": "path", "required": True, "schema": UUID},
   "seq": {"name": "seq", "in": "path", "required": True, "schema": I(format="int64")},
+  "sec": {"name": "sec", "in": "path", "required": True, "schema": I(minimum=0)},
   "provider": {"name": "provider", "in": "path", "required": True, "schema": S()},
   "path": {"name": "path", "in": "path", "required": True, "schema": S(), "description": "Object path, may contain slashes."},
 }
@@ -327,6 +336,27 @@ op("POST", "/studio-api/shows/{id}/captures/relay", "studio-relay", "Keep a buff
    resp(ref("Capture"), "Created", "201"), STAFF, request=body(obj({"seq": I(format="int64")}, ["seq"])),
    desc="The capture's broadcast_offset_sec is the frame's place in the stream.")
 
+# --- Studio: video source (plan 5.8)
+op("GET", "/studio-api/shows/{id}/video", "studio-video", "The show's recording and its frames." + role("cs"),
+   resp(obj({"video": nullable(ref("ShowVideo"))}, ["video"])), STAFF)
+op("POST", "/studio-api/shows/{id}/video", "studio-video", "Download the recording from the show's YouTube link." + role("cs"),
+   resp(ref("ShowVideo"), "Queued", "202"), STAFF,
+   desc="yt-dlp fetches the video, then ffmpeg makes one frame a second. Replaces earlier frames. "
+        "409 show_not_ended, youtube_url_required, video_processing. YouTube may refuse server downloads; upload the file instead.")
+op("POST", "/studio-api/shows/{id}/video/upload", "studio-video", "Upload the recording (MP4, QuickTime or WebM)." + role("cs"),
+   resp(ref("ShowVideo"), "Queued", "202"), STAFF, request=upload_body({}),
+   desc="Streamed to storage (default limit 8 GB, HG_VIDEO_MAX_UPLOAD_MB) and removed once its frames are made. "
+        "409 show_not_ended, video_processing.")
+op("DELETE", "/studio-api/shows/{id}/video", "studio-video", "Remove the recording's frames." + role("cs"),
+   resp(desc="Removed", status="204"), STAFF)
+op("GET", "/studio-api/shows/{id}/video/frames/{sec}", "studio-video", "The frame at second sec." + role("cs"),
+   {"200": {"description": "The frame", "content": {"image/jpeg": {}}}}, STAFF,
+   params=[q("v", I(), "The video's version, for caching.")],
+   desc="409 video_not_ready; 404 frame_not_found past the end.")
+op("POST", "/studio-api/shows/{id}/captures/video", "studio-video", "Keep a frame of the recording as a capture." + role("cs"),
+   resp(ref("Capture"), "Created", "201"), STAFF, request=body(obj({"sec": I(minimum=0)}, ["sec"])),
+   desc="The capture's broadcast_offset_sec is the frame's second, so the replay link opens there. 409 video_not_ready, show_not_ended.")
+
 # --- Studio: orders
 op("GET", "/studio-api/orders", "studio-orders", "List orders, newest first." + role("cs"), resp(items_of(ref("Order"))), STAFF,
    params=[q("status", S(), "Comma-separated."),
@@ -400,7 +430,7 @@ doc = {
   },
   "servers": [{"url": "http://localhost:8080", "description": "Local hg-server"}],
   "tags": [{"name": n} for n in ["auth", "catalog", "live", "checkout", "orders", "studio-auth", "studio-catalog",
-                                   "studio-live", "studio-relay", "studio-orders", "hooks", "dev", "media", "health"]],
+                                   "studio-live", "studio-relay", "studio-video", "studio-orders", "hooks", "dev", "media", "health"]],
   "paths": paths,
   "components": {
     "securitySchemes": {

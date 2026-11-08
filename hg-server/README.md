@@ -35,7 +35,7 @@ decisions are in [`../docs/plan/backend-plan.md`](../docs/plan/backend-plan.md).
 | Sales per stream (`GET /studio-api/shows/{id}/sales`): orders, units and sales per item | Built |
 | **Broadcast relay** (prototype, optional: only for shows streamed with OBS): SRT ingest with a per-show passphrase, unchanged copy to YouTube, 2 fps frame buffer (120 s), MJPEG preview, capture from a buffered frame | Built ([docs/prototype/relay.md](../docs/prototype/relay.md)) |
 | Listing after the stream: an ended show takes screenshots with their time in the recording (`offset_sec`) and quick listing; numbers continue; each item is on sale for the show's days from its listing (plan 5.8) | Built |
-| The video source (yt-dlp or an uploaded recording, frames with ffmpeg), plan 5.8 | **Not built yet** |
+| The video source: an ended show's recording, downloaded with yt-dlp or uploaded, becomes one frame a second; a frame becomes a capture at its second (plan 5.8) | Built |
 | YouTube Data API, hg-agent, 1:1 chat, Telegram/email, Kakao/SMS login, password reset, cart, reviews | **Not built yet** (see "Next") |
 
 ## Run it locally
@@ -109,7 +109,13 @@ hg-server -migrate     # apply migrations and exit
 | `HG_RELAY_LOCAL_COPY` | `127.0.0.1:19400` | Local UDP port between ingest and the YouTube pusher. |
 | `HG_YOUTUBE_RTMP_URL` | `rtmps://a.rtmp.youtube.com/live2` | YouTube ingest. |
 | `HG_YOUTUBE_STREAM_KEY` | (none) | YouTube stream key; empty means frames only, no push. |
-| `HG_FFMPEG` | `ffmpeg` | ffmpeg binary. |
+| `HG_FFMPEG` | `ffmpeg` | ffmpeg binary (relay and video source). |
+| `HG_FFPROBE` | `ffprobe` | ffprobe binary (the recording's length, for progress). |
+| `HG_YTDLP` | `yt-dlp` | yt-dlp binary. Recent versions need [deno](https://deno.com) on the PATH for YouTube; the image has both. |
+| `HG_YTDLP_COOKIES` | (none) | A cookies.txt file, if YouTube asks the server to sign in. |
+| `HG_VIDEO_WORK_DIR` | system temp `/hg-video` (image: `/data/video-work`) | Where recordings are kept while their frames are made. Needs room for one recording. |
+| `HG_VIDEO_MAX_UPLOAD_MB` | `8192` | Largest uploaded recording. |
+| `HG_VIDEO_FRAME_WIDTH` | `1280` | Frames wider than this are scaled down. |
 
 ## Code layout
 
@@ -138,6 +144,7 @@ internal/
   order/             order lifecycle, inspection, customs check, shipping, cancel/refund
   payment/           provider interface, fake provider, webhooks, refunds
   relay/             broadcast relay: ffmpeg ingest and YouTube push, frame buffer, Studio routes
+  video/             video source: a show's recording (yt-dlp or upload) to one frame a second, worker, Studio routes
 ```
 
 Each module has `model.go` (types and rules), `service.go` (use cases), `postgres.go` (its SQL),
@@ -273,6 +280,7 @@ go vet ./...
 | `internal/live` | YouTube links, numbering on air from No.1, quick listing rollback and idempotency, events, auto-hide, deleting a show (keeping or deleting its products) |
 | `internal/checkout` | Hold expiry, unpaid-order expiry and late-payment refund, webhook signature and idempotency, virtual accounts |
 | `internal/platform/db` | PostgreSQL 18 (`uuidv7()`, virtual generated column), transactions and after-commit hooks |
+| `internal/video` | With ffmpeg: an uploaded recording → frames → a capture at its second → a numbered item; replacing and deleting frames; refusals (not ended, no YouTube link, not a video, too large, broken recording) |
 | `internal/relay` | Frame splitting, buffer window, ingest keys; with ffmpeg: **latency measurement** and wrong-passphrase rejection |
 | `internal/app` `TestRelayToQuickListing` | Live show → relay listens → SRT broadcast → frames, preview → capture from buffer → quick listing with replay offset → show ends, relay stops |
 
@@ -292,13 +300,11 @@ go vet ./...
 
 In order:
 
-1. **The video source** (plan 5.8): yt-dlp or an uploaded recording, frames with ffmpeg, browsed
-   in Studio's 방송 후 상품 등록 like the relay's buffer.
-2. **OBS as a per-show choice** (plan D9), and **measure the relay on H-Global's server** with a
+1. **OBS as a per-show choice** (plan D9), and **measure the relay on H-Global's server** with a
    real camera and YouTube ([docs/prototype/relay.md](../docs/prototype/relay.md)).
-3. **YouTube Data API**: viewer count and actual start time.
-4. **Notifications**: Telegram alerts for staff, email for paid and shipped.
-5. **Payment provider** (plan D2): a real adapter behind `payment.Provider`, plus a reconcile job.
-6. **Customer sign-in with Kakao** (plan D3), saved addresses, cart.
-7. **Phase 2:** hg-agent listing proposals (from the relay or the video), image matching, 1:1 chat,
+2. **YouTube Data API**: viewer count and actual start time.
+3. **Notifications**: Telegram alerts for staff, email for paid and shipped.
+4. **Payment provider** (plan D2): a real adapter behind `payment.Provider`, plus a reconcile job.
+5. **Customer sign-in with Kakao** (plan D3), saved addresses, cart.
+6. **Phase 2:** hg-agent listing proposals (from the relay or the video), image matching, 1:1 chat,
    console stats.

@@ -60,6 +60,7 @@ export function ListAfter() {
         <VideoPanel
           showId={id}
           videoId={sh.youtube_video_id}
+          canUse={ended}
           captures={captures}
           selected={selected?.id}
           onCapture={(c) => {

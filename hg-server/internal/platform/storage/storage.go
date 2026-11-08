@@ -31,7 +31,15 @@ const (
 	PublicPrefix  = "media/"    // product photos and product inspection media
 	CapturePrefix = "captures/" // raw frames, staff only
 	OrderPrefix   = "orders/"   // per-order inspection media
+	VideoPrefix   = "videos/"   // a show's recording and its frames, staff only
 )
+
+// FrameKey is the key of the frame at second sec of a show's recording.
+// Each processing attempt has its own keys, so a new attempt never mixes
+// with the frames of an old one still being written or removed.
+func FrameKey(showID string, attempt, sec int) string {
+	return fmt.Sprintf("%s%s/%d/%06d.jpg", VideoPrefix, showID, attempt, sec)
+}
 
 // ContentType guesses a content type from the key's extension.
 func ContentType(key string) string {

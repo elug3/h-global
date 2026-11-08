@@ -78,7 +78,11 @@ recording (`POST /studio-api/shows/{id}/captures?offset_sec=`) and quick listing
 continue, and each item is on sale for `display_days_after` days from its listing. Studio's
 **방송 후 상품 등록** (`/shows/:id/list`) embeds the YouTube video (5.8).
 
-**Not built yet:** the video source (5.8), OBS as a per-show choice
+**The video source (2026-11-08):** after the stream, hg-server downloads the show's recording
+with yt-dlp (or takes an uploaded MP4) and makes one frame a second; in 방송 후 상품 등록, Space
+captures the frame at the YouTube player's time (5.8).
+
+**Not built yet:** OBS as a per-show choice
 (D9; today the relay is a server setting), YouTube Data API, hg-agent (5.6),
 notifications, a real payment provider (D2), Kakao sign-in (D3), saved addresses on the account
 (kept on the device for now), cart, reviews, 1:1 chat, the internal API, the recap share image
@@ -674,7 +678,7 @@ choose the source.
 |---|---|---|---|---|
 | **Manual** | A screenshot or photo staff paste or upload; or a product made on the 상품 screen without a show | During the stream and after it | During: time since `started_at` minus `HG_STREAM_DELAY` (estimate). After: the second the YouTube player in Studio is paused at (exact) | Built |
 | **OBS stream** | The relay's ring buffer (5.5) | While live | The frame's time in the stream (exact) | Built (prototype) |
-| **Video** | The show's recording: downloaded with yt-dlp from its YouTube link, or the MP4 uploaded from YouTube Studio | After the stream | The frame's time in the video (exact) | Planned |
+| **Video** | The show's recording: downloaded with yt-dlp from its YouTube link, or the MP4 uploaded from YouTube Studio | After the stream | The frame's time in the video (exact) | Built |
 
 **Listing after the stream (built 2026-11-08).** An ended show accepts captures and quick listing
 (a draft or scheduled show still answers `show_not_live`):
@@ -689,15 +693,29 @@ choose the source.
   system's tool and paste it (the browser cannot read frames from YouTube's player); the player's
   time is sent as `offset_sec` and becomes the capture's `broadcast_offset_sec`. Without a YouTube
   link, staff type the time or leave it empty (no replay time).
-- Video (planned): captures get `source = video` and the frame's time in the video as the offset.
+- Video: captures get `source = video` and the frame's second as the offset, so the replay link
+  opens exactly there.
 
-**The video source (planned).**
+**The video source (built 2026-11-08).** Package `internal/video`, table `show_videos`.
 
-- A job per show fetches the recording (yt-dlp, or takes an uploaded MP4), extracts frames with
-  ffmpeg (1–2 fps, full resolution) into storage, and keeps the sound for hg-agent. Studio browses
-  these frames like the relay's buffer, but over the whole video.
-- The job runs in hg-server's job runner, since Studio needs it without the agent; ffmpeg is
-  already in the image. Frames are deleted with the show, and the video file after extraction.
+- Studio starts it on an ended show: `POST /studio-api/shows/{id}/video` (yt-dlp from the show's
+  YouTube link) or `POST /studio-api/shows/{id}/video/upload` (MP4, QuickTime or WebM, streamed to
+  storage, 8 GB by default). Starting again replaces the frames; `DELETE .../video` removes them.
+- A worker goroutine next to the jobs (`hg-server -jobs`) claims queued videos with `FOR UPDATE
+  SKIP LOCKED`, keeps them with a 20 s heartbeat (another process takes over after 2 minutes of
+  silence), and runs: yt-dlp (video only, up to 1080p, H.264 when offered) or a copy of the
+  upload into `HG_VIDEO_WORK_DIR` → ffprobe for the length → ffmpeg `fps=1`, scaled to at most
+  1280 px, JPEG → storage at `videos/<show>/<version>/<second>.jpg`. Frame n is second n. Status
+  goes `queued → processing (downloading, extracting, with a percentage) → ready | failed`.
+- The work directory and the uploaded file are removed when done; frames are removed with the
+  show or the video. Each start has its own `version` in the keys, so an old run never touches
+  a new one's frames.
+- Studio: `GET .../video` (polled while processing), frames at `GET .../video/frames/{sec}?v=`,
+  and `POST /studio-api/shows/{id}/captures/video {sec}` copies a frame into a capture. With
+  frames ready, Space in 방송 후 상품 등록 captures the frame at the player's time, with the
+  seconds around it to pick from; without a YouTube link, staff type the time.
+- Not done yet: the sound for hg-agent (5.6), a sale period per frame range, deduplicating still
+  frames.
 - **yt-dlp risks:** YouTube's terms allow downloading only through YouTube's own features, even
   for your own channel; YouTube often blocks server addresses or asks for sign-in cookies; a live
   recording takes time to be processed after the stream. The uploaded MP4 (YouTube Studio's own
@@ -823,7 +841,7 @@ below are relative to those prefixes. The full contract lives in `api/openapi.ya
 
 | Area | storefront → `/api` | hg-studio → `/studio-api` |
 |---|---|---|
-| Live | `GET /shows/current`, `GET /shows/{id}`, `GET /shows/{id}/events` (SSE), `GET /shows/{id}/recap`, `GET /shows` (ended) | `GET/POST /shows`, `GET/PATCH/DELETE /shows/{id}` (delete: `?products=keep\|delete`), `POST /shows/{id}/start`, `/end`, `GET /shows/{id}/events` (SSE), `GET /shows/{id}/sales`; relay: `GET /shows/{id}/ingest`, `POST /shows/{id}/ingest/rotate`, `GET /shows/{id}/relay`, `/preview` (MJPEG), `/frames`, `/frames/{seq}`, `POST /shows/{id}/captures/relay`; `POST /shows/{id}/captures` (upload; `?offset_sec=` after the show), `POST /shows/{id}/items/quick` (live or ended) (optional `proposal_id`, Phase 2), `POST /items/{id}/pin`, `/unpin`, `/sold-out`, `PATCH /items/{id}`; planned: video frames (5.8), `GET /shows/{id}/proposals`, `POST /proposals/{id}/dismiss`, `/retry` (Phase 2) |
+| Live | `GET /shows/current`, `GET /shows/{id}`, `GET /shows/{id}/events` (SSE), `GET /shows/{id}/recap`, `GET /shows` (ended) | `GET/POST /shows`, `GET/PATCH/DELETE /shows/{id}` (delete: `?products=keep\|delete`), `POST /shows/{id}/start`, `/end`, `GET /shows/{id}/events` (SSE), `GET /shows/{id}/sales`; relay: `GET /shows/{id}/ingest`, `POST /shows/{id}/ingest/rotate`, `GET /shows/{id}/relay`, `/preview` (MJPEG), `/frames`, `/frames/{seq}`, `POST /shows/{id}/captures/relay`; `POST /shows/{id}/captures` (upload; `?offset_sec=` after the show), `POST /shows/{id}/items/quick` (live or ended) (optional `proposal_id`, Phase 2), `POST /items/{id}/pin`, `/unpin`, `/sold-out`, `PATCH /items/{id}`; video (5.8): `GET/POST/DELETE /shows/{id}/video`, `POST /shows/{id}/video/upload`, `GET /shows/{id}/video/frames/{sec}`, `POST /shows/{id}/captures/video`; planned: `GET /shows/{id}/proposals`, `POST /proposals/{id}/dismiss`, `/retry` (Phase 2) |
 | Catalog | `GET /products`, `GET /products/{id}` (incl. broadcasts and inspection media) | `GET/POST /products` (`?incomplete=true` for the completion list), `PATCH /products/{id}`, variants, stock, media upload, `GET /catalog/suggestions` |
 | Checkout | `GET/PUT /cart`, `POST /checkout` (Buy now / from cart, takes holds), `POST /checkout/{id}/pay` | — |
 | Orders | `GET /orders`, `GET /orders/{id}`, `POST /orders/{id}/cancel` | `GET /orders`, `POST /orders/{id}/inspection`, `/customs-check`, `/ship`, `/deliver`, `/refund`, `GET /orders/events` (SSE) |
@@ -871,7 +889,7 @@ Migrations are plain SQL files in `migrations/`, applied in order on startup and
 |---|---|---|---|
 | **0 — Decide** (with the 11/08 design review) | Answer D1–D10. Agree this plan and `api/openapi.yaml` v0. | Design draft approved | Design draft approved |
 | **1 — MVP** (about 6–8 weeks; the apps are built alongside hg-server against the contract and a mock server) | Platform (config, DB, migrations, sessions, SSE hub, jobs, storage). Accounts and staff roles. Catalog with spontaneous products, options, variants, stock, media. Live: shows (items listed on air from No.1), **media relay to YouTube with frame tap and preview (optional, D9)**, capture from the ring buffer or a screenshot, quick listing, pin, sold out, SSE feed, replay offsets, auto-hide. Checkout with holds; orders through shipping; one payment provider; Telegram alerts; email for paid and shipped. | Home (live banner, next stream), live page with SSE, product sheet and page, cart, checkout with hold timer and customs number, sign-in, order history. | Sign-in, stream setup (ingest URL and key), live console (relay preview, capture with step-back, quick listing, published list, pin, sold out, YouTube push status), order handling (inspection, customs check, ship, refund), product editing. |
-| **2 — Match and follow up** (about 3–4 weeks) | **The video source (5.8)**; **agent listing proposals (5.6)**: the `--agent` mode, `/internal-api`, speech-to-text; image matching (pgvector); recap; completion list; console stats per show; 1:1 chat; inspection media on the product page. | Recap page, chat, inspection section on the product page. | video frames in 방송 후 상품 등록, agent proposals and match suggestions in quick listing, after-stream screen, chat inbox, console stats. |
+| **2 — Match and follow up** (about 3–4 weeks) | **agent listing proposals (5.6)**: the `--agent` mode, `/internal-api`, speech-to-text; image matching (pgvector); recap; completion list; console stats per show; 1:1 chat; inspection media on the product page. | Recap page, chat, inspection section on the product page. | agent proposals and match suggestions in quick listing, after-stream screen, chat inbox, console stats. |
 | **3 — Later** | Kakao messages, stream reminders, YouTube chat, customs number lookup, reviews, analytics per item. | Reminders, reviews. | Analytics. |
 
 Suggested build order inside Phase 1. Each step ends with something working across the programs

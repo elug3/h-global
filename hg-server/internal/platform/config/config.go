@@ -4,6 +4,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -31,6 +32,19 @@ type Config struct {
 	DevRoutes          bool          // HG_DEV_ROUTES: enables /api/dev/* (fake payment approval)
 
 	Relay Relay
+	Video Video
+}
+
+// Video configures the video source (plan 5.8): frames from a show's
+// recording, downloaded with yt-dlp or uploaded.
+type Video struct {
+	YTDLP          string // HG_YTDLP: yt-dlp binary
+	YTDLPCookies   string // HG_YTDLP_COOKIES: cookies.txt for YouTube sign-in (optional)
+	FFmpeg         string // HG_FFMPEG
+	FFprobe        string // HG_FFPROBE
+	WorkDir        string // HG_VIDEO_WORK_DIR: downloads and uploads while frames are made
+	MaxUploadBytes int64  // HG_VIDEO_MAX_UPLOAD_MB
+	FrameWidth     int    // HG_VIDEO_FRAME_WIDTH: frames wider than this are scaled down
 }
 
 // Relay configures the broadcast relay (plan 5.5): an ffmpeg process that
@@ -100,6 +114,9 @@ func Load() (Config, error) {
 		return c, err
 	}
 	c.BcryptCost = int(cost)
+	if c.Video, err = loadVideo(); err != nil {
+		return c, err
+	}
 	if c.Relay, err = loadRelay(); err != nil {
 		return c, err
 	}
@@ -175,4 +192,25 @@ func loadRelay() (Relay, error) {
 		return r, fmt.Errorf("HG_RELAY_SECRET must be at least 16 characters when the relay is enabled")
 	}
 	return r, nil
+}
+
+func loadVideo() (Video, error) {
+	v := Video{
+		YTDLP:        env("HG_YTDLP", "yt-dlp"),
+		YTDLPCookies: os.Getenv("HG_YTDLP_COOKIES"),
+		FFmpeg:       env("HG_FFMPEG", "ffmpeg"),
+		FFprobe:      env("HG_FFPROBE", "ffprobe"),
+		WorkDir:      env("HG_VIDEO_WORK_DIR", filepath.Join(os.TempDir(), "hg-video")),
+	}
+	mb, err := envInt64("HG_VIDEO_MAX_UPLOAD_MB", 8192)
+	if err != nil {
+		return v, err
+	}
+	v.MaxUploadBytes = mb << 20
+	w, err := envInt64("HG_VIDEO_FRAME_WIDTH", 1280)
+	if err != nil {
+		return v, err
+	}
+	v.FrameWidth = int(w)
+	return v, nil
 }

@@ -18,6 +18,7 @@ export type Capture = S["Capture"];
 export type Ingest = S["Ingest"];
 export type RelayStatus = S["RelayStatus"];
 export type FrameInfo = S["FrameInfo"];
+export type ShowVideo = S["ShowVideo"];
 export type Suggestion = S["Suggestion"];
 export type NewOption = S["NewOption"];
 export type NewShow = S["NewShow"];

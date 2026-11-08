@@ -2463,6 +2463,294 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/studio-api/shows/{id}/video": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** The show's recording and its frames. Role: cs or higher. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            video: components["schemas"]["ShowVideo"] | null;
+                        };
+                    };
+                };
+                /** @description Error */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Download the recording from the show's YouTube link. Role: cs or higher.
+         * @description yt-dlp fetches the video, then ffmpeg makes one frame a second. Replaces earlier frames. 409 show_not_ended, youtube_url_required, video_processing. YouTube may refuse server downloads; upload the file instead.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Queued */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ShowVideo"];
+                    };
+                };
+                /** @description Error */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        /** Remove the recording's frames. Role: cs or higher. */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Removed */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Error */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/studio-api/shows/{id}/video/upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload the recording (MP4, QuickTime or WebM). Role: cs or higher.
+         * @description Streamed to storage (default limit 8 GB, HG_VIDEO_MAX_UPLOAD_MB) and removed once its frames are made. 409 show_not_ended, video_processing.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "multipart/form-data": {
+                        /** Format: binary */
+                        file: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Queued */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ShowVideo"];
+                    };
+                };
+                /** @description Error */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/studio-api/shows/{id}/video/frames/{sec}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                sec: number;
+            };
+            cookie?: never;
+        };
+        /**
+         * The frame at second sec. Role: cs or higher.
+         * @description 409 video_not_ready; 404 frame_not_found past the end.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description The video's version, for caching. */
+                    v?: number;
+                };
+                header?: never;
+                path: {
+                    id: string;
+                    sec: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The frame */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "image/jpeg": unknown;
+                    };
+                };
+                /** @description Error */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/studio-api/shows/{id}/captures/video": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Keep a frame of the recording as a capture. Role: cs or higher.
+         * @description The capture's broadcast_offset_sec is the frame's second, so the replay link opens there. 409 video_not_ready, show_not_ended.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        sec: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Capture"];
+                    };
+                };
+                /** @description Error */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/studio-api/orders": {
         parameters: {
             query?: never;
@@ -4428,13 +4716,39 @@ export interface components {
             height: number;
             broadcast_offset_sec: number | null;
             /** @enum {string} */
-            source: "upload" | "relay";
+            source: "upload" | "relay" | "video";
             /** Format: uuid */
             created_by: string | null;
             /** Format: date-time */
             created_at: string;
             /** @description Staff-only image route. */
             image_url: string;
+        };
+        /** @description A show's recording, made into one frame a second for listing after the stream (plan 5.8). */
+        ShowVideo: {
+            /** Format: uuid */
+            show_id: string;
+            /** @enum {string} */
+            source: "youtube" | "upload";
+            /** @enum {string} */
+            status: "queued" | "processing" | "ready" | "failed";
+            /**
+             * @description While processing.
+             * @enum {string}
+             */
+            stage: "" | "downloading" | "extracting";
+            progress_pct: number;
+            duration_sec: number | null;
+            /** @description Frame n is second n of the recording (0 to frame_count-1). */
+            frame_count: number;
+            /** @description Changes with every start; add ?v=<version> to frame URLs. */
+            version: number;
+            /** @description Why it failed. */
+            error: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
         };
         Crop: {
             x: number;

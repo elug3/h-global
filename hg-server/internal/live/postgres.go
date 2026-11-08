@@ -8,6 +8,7 @@ import (
 
 	"github.com/elug3/h-global/hg-server/internal/platform/apperr"
 	"github.com/elug3/h-global/hg-server/internal/platform/db"
+	"github.com/elug3/h-global/hg-server/internal/platform/storage"
 )
 
 // Postgres stores shows, items and captures.
@@ -66,8 +67,9 @@ func (p Postgres) saveShow(ctx context.Context, s Show) error {
 const itemCols = `id, show_id, number, source, product_id, pinned, capture_id, broadcast_offset_sec,
 	keep_listed, hide_at, hidden_at, published_at, published_by`
 
-// deleteShow removes a show (captures and items cascade) and returns its
-// products and the capture object keys to remove from storage.
+// deleteShow removes a show (captures, items and its video cascade) and
+// returns its products and the object keys to remove from storage: captures,
+// the recording's frames and an uploaded recording not yet processed.
 func (p Postgres) deleteShow(ctx context.Context, id uuid.UUID) ([]uuid.UUID, []string, error) {
 	q := p.DB.Q(ctx)
 	rows, err := q.Query(ctx, `SELECT product_id FROM show_items WHERE show_id = $1 ORDER BY number`, id)
@@ -84,6 +86,18 @@ func (p Postgres) deleteShow(ctx context.Context, id uuid.UUID) ([]uuid.UUID, []
 	keys, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
 		return nil, nil, err
+	}
+	var frames, attempt int
+	var uploadKey *string
+	err = q.QueryRow(ctx, `SELECT frame_count, attempt, upload_key FROM show_videos WHERE show_id = $1`, id).Scan(&frames, &attempt, &uploadKey)
+	if err != nil && !db.IsNoRows(err) {
+		return nil, nil, err
+	}
+	for sec := 0; sec < frames; sec++ {
+		keys = append(keys, storage.FrameKey(id.String(), attempt, sec))
+	}
+	if uploadKey != nil {
+		keys = append(keys, *uploadKey)
 	}
 	_, err = q.Exec(ctx, `DELETE FROM shows WHERE id = $1`, id)
 	return products, keys, err

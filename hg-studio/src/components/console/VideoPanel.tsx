@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { errorText, upload, type Capture } from "../../api/client";
+import { ApiError, api, call, errorText, upload, type Capture, type ShowVideo } from "../../api/client";
 import { t } from "../../i18n/ko";
 import { clock } from "../../lib/format";
 import { useInterval } from "../../lib/hooks";
@@ -60,16 +60,40 @@ function isTyping(el: EventTarget | null): boolean {
   return el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName);
 }
 
+/** Uploads with progress (fetch cannot report upload progress). */
+function uploadWithProgress<T>(url: string, file: File, onProgress: (pct: number) => void): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const form = new FormData();
+    form.append("file", file, file.name);
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", url);
+    xhr.withCredentials = true;
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(Math.floor((e.loaded * 100) / e.total));
+    xhr.onerror = () => reject(new ApiError("network", 0, t.errors.network));
+    xhr.onload = () => {
+      let body: { error?: string; message?: string } = {};
+      try {
+        body = JSON.parse(xhr.responseText);
+      } catch {
+        /* not JSON */
+      }
+      if (xhr.status >= 200 && xhr.status < 300) resolve(body as T);
+      else reject(new ApiError(body.error ?? "generic", xhr.status, body.message));
+    };
+    xhr.send(form);
+  });
+}
+
 /**
- * The video column after the stream (plan 5.8, manual source): the show's
- * YouTube video, and a screenshot pasted or uploaded while it is paused. The
- * player's time becomes the capture's place in the recording. A browser
- * cannot read frames from YouTube's player, so the screenshot comes from the
- * system's screenshot tool.
+ * The video column after the stream (plan 5.8). The show's YouTube video plays
+ * here. With the recording's frames (the video source: downloaded from
+ * YouTube or uploaded), Space captures the frame at the player's time.
+ * Without them, staff paste a screenshot and the player's time goes with it.
  */
 export function VideoPanel({
   showId,
   videoId,
+  canUse,
   captures,
   selected,
   onCapture,
@@ -77,6 +101,7 @@ export function VideoPanel({
 }: {
   showId: string;
   videoId: string | null;
+  canUse: boolean;
   captures: Capture[];
   selected?: string;
   onCapture: (c: Capture) => void;
@@ -89,6 +114,14 @@ export function VideoPanel({
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [video, setVideo] = useState<ShowVideo | null>();
+  const [uploadPct, setUploadPct] = useState<number>();
+
+  const frames = video?.status === "ready" ? video : undefined;
+  const working = video?.status === "queued" || video?.status === "processing";
+  const typed = parseTime(time);
+  const sec = frames && typed !== undefined ? Math.min(typed, frames.frame_count - 1) : undefined;
+  const frameURL = (s: number) => `/studio-api/shows/${showId}/video/frames/${s}?v=${frames?.version}`;
 
   useEffect(() => {
     if (!videoId || !host.current) return;
@@ -104,7 +137,7 @@ export function VideoPanel({
           events: {
             onReady: () => setReady(true),
             // Pausing in the player gives the keyboard back to the page, so
-            // Ctrl+V reaches it.
+            // Space and Ctrl+V reach it.
             onStateChange: (e) => {
               if (e.data === PAUSED && document.activeElement instanceof HTMLIFrameElement) document.activeElement.blur();
             },
@@ -120,6 +153,21 @@ export function VideoPanel({
     };
   }, [videoId]);
 
+  async function loadVideo() {
+    try {
+      const res = await call(api.GET("/studio-api/shows/{id}/video", { params: { path: { id: showId } } }));
+      setVideo(res.video);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }
+  useEffect(() => {
+    void loadVideo();
+  }, [showId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useInterval(() => {
+    if (working) void loadVideo();
+  }, 2000);
+
   // The time field follows the player unless staff are typing in it.
   useInterval(() => {
     if (ready && !editing && player.current) setTime(clock(player.current.getCurrentTime()));
@@ -127,18 +175,25 @@ export function VideoPanel({
 
   function seek(by: number) {
     const p = player.current;
-    if (!p) return;
-    p.pauseVideo();
-    p.seekTo(Math.max(0, p.getCurrentTime() + by), true);
+    if (p && ready) {
+      p.pauseVideo();
+      p.seekTo(Math.max(0, p.getCurrentTime() + by), true);
+      return;
+    }
+    const max = frames ? frames.frame_count - 1 : Infinity;
+    setTime(clock(Math.min(max, Math.max(0, (typed ?? 0) + by))));
   }
 
-  async function uploadImage(file: Blob) {
-    const at = ready && !editing && player.current ? Math.floor(player.current.getCurrentTime()) : parseTime(time);
+  /** The second of the recording now: the player's, else the typed one. */
+  function current(): number | undefined {
+    return ready && !editing && player.current ? Math.floor(player.current.getCurrentTime()) : typed;
+  }
+
+  async function run(fn: () => Promise<Capture>) {
     setBusy(true);
     setError(undefined);
     try {
-      const url = `/studio-api/shows/${showId}/captures` + (at !== undefined ? `?offset_sec=${at}` : "");
-      onCapture(await upload<Capture>(url, file));
+      onCapture(await fn());
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -146,18 +201,92 @@ export function VideoPanel({
     }
   }
 
+  function captureFrame(at = current()) {
+    if (!frames || at === undefined || busy) return;
+    player.current?.pauseVideo();
+    const s = Math.min(Math.max(0, at), frames.frame_count - 1);
+    void run(() =>
+      call(api.POST("/studio-api/shows/{id}/captures/video", { params: { path: { id: showId } }, body: { sec: s } })),
+    );
+  }
+
+  function uploadImage(file: Blob) {
+    const at = current();
+    const url = `/studio-api/shows/${showId}/captures` + (at !== undefined ? `?offset_sec=${at}` : "");
+    void run(() => upload<Capture>(url, file));
+  }
+
+  async function startYouTube() {
+    setError(undefined);
+    try {
+      setVideo(await call(api.POST("/studio-api/shows/{id}/video", { params: { path: { id: showId } } })));
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }
+
+  async function uploadRecording(file: File) {
+    setError(undefined);
+    setUploadPct(0);
+    try {
+      setVideo(await uploadWithProgress<ShowVideo>(`/studio-api/shows/${showId}/video/upload`, file, setUploadPct));
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setUploadPct(undefined);
+    }
+  }
+
+  async function removeFrames() {
+    if (!confirm(t.listAfter.framesDeleteConfirm)) return;
+    try {
+      await call(api.DELETE("/studio-api/shows/{id}/video", { params: { path: { id: showId } } }));
+      setVideo(null);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }
+
   useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === "Space" && frames && canUse && !isTyping(e.target)) {
+        e.preventDefault();
+        captureFrame();
+      }
+    };
     const onPaste = (e: ClipboardEvent) => {
-      if (isTyping(e.target)) return;
+      if (isTyping(e.target) || !canUse) return;
       const file = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith("image/"));
       if (file) {
         e.preventDefault();
-        void uploadImage(file);
+        uploadImage(file);
       }
     };
+    window.addEventListener("keydown", onKey);
     window.addEventListener("paste", onPaste);
-    return () => window.removeEventListener("paste", onPaste);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("paste", onPaste);
+    };
   });
+
+  const recordingInput = (
+    <label className={"btn btn-secondary btn-sm" + (uploadPct !== undefined ? " disabled" : "")}>
+      <Icon name="upload" size={16} />
+      {t.listAfter.uploadRecording}
+      <input
+        type="file"
+        accept="video/mp4,video/quicktime,video/webm"
+        hidden
+        disabled={uploadPct !== undefined}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void uploadRecording(f);
+          e.target.value = "";
+        }}
+      />
+    </label>
+  );
 
   return (
     <section className="col-stream" aria-label={t.listAfter.video}>
@@ -165,22 +294,22 @@ export function VideoPanel({
       <div className="preview">
         {videoId ? (
           <div ref={host} className="player" />
+        ) : frames && sec !== undefined ? (
+          <img src={frameURL(sec)} alt={t.listAfter.video} />
         ) : (
           <div className="preview-empty">
             <Icon name="radio" size={32} />
-            <p>{t.listAfter.noVideo}</p>
+            <p>{frames ? t.listAfter.typeTime : t.listAfter.noVideo}</p>
           </div>
         )}
       </div>
-      {videoId && (
-        <div className="row seek">
-          {[-5, -1, 1, 5].map((by) => (
-            <button key={by} className="btn btn-secondary btn-sm grow" disabled={!ready} onClick={() => seek(by)}>
-              {t.listAfter.seek(by)}
-            </button>
-          ))}
-        </div>
-      )}
+      <div className="row seek">
+        {[-5, -1, 1, 5].map((by) => (
+          <button key={by} className="btn btn-secondary btn-sm grow" disabled={!ready && !frames} onClick={() => seek(by)}>
+            {t.listAfter.seek(by)}
+          </button>
+        ))}
+      </div>
       <label className="field">
         <span>{t.listAfter.time}</span>
         <input
@@ -190,36 +319,103 @@ export function VideoPanel({
           onFocus={() => setEditing(true)}
           onBlur={() => setEditing(false)}
           onChange={(e) => setTime(e.target.value)}
-          aria-invalid={time !== "" && parseTime(time) === undefined}
+          aria-invalid={time !== "" && typed === undefined}
         />
       </label>
-      <p className="muted small">{videoId ? t.listAfter.timeHint : t.listAfter.timeHintNoVideo}</p>
-      <ol className="steps-hint muted small">
-        {t.listAfter.how.map((s) => (
-          <li key={s}>{s}</li>
-        ))}
-      </ol>
+
+      {frames ? (
+        <>
+          <button
+            className="btn btn-primary btn-big btn-full"
+            disabled={!canUse || busy || sec === undefined}
+            onClick={() => captureFrame()}
+          >
+            <Icon name="camera" size={22} />
+            {t.listAfter.captureFrame}
+            <kbd>{t.console.captureKey}</kbd>
+          </button>
+          {sec !== undefined && (
+            <div className="frames" aria-label={t.listAfter.nearby}>
+              {[-2, -1, 1, 2]
+                .map((d) => sec + d)
+                .filter((s) => s >= 0 && s < frames.frame_count)
+                .map((s) => (
+                  <button key={s} className="frame" disabled={!canUse || busy} onClick={() => captureFrame(s)}>
+                    <img src={frameURL(s)} alt="" loading="lazy" />
+                    <span>{clock(s).replace(/^00:/, "")}</span>
+                  </button>
+                ))}
+            </div>
+          )}
+        </>
+      ) : (
+        <>
+          <p className="muted small">{videoId ? t.listAfter.timeHint : t.listAfter.timeHintNoVideo}</p>
+          <ol className="steps-hint muted small">
+            {t.listAfter.how.map((s) => (
+              <li key={s}>{s}</li>
+            ))}
+          </ol>
+        </>
+      )}
       <div className="row">
         <span className="muted small grow">
-          {t.console.paste} <kbd className="kbd-light">{t.console.pasteKey}</kbd>
+          {frames ? t.listAfter.orPaste : t.console.paste} <kbd className="kbd-light">{t.console.pasteKey}</kbd>
         </span>
-        <label className={"btn btn-secondary" + (busy ? " disabled" : "")}>
-          <Icon name="upload" size={18} />
+        <label className={"btn btn-secondary btn-sm" + (busy || !canUse ? " disabled" : "")}>
+          <Icon name="upload" size={16} />
           {t.console.upload}
           <input
             type="file"
             accept="image/jpeg,image/png"
             hidden
-            disabled={busy}
+            disabled={busy || !canUse}
             onChange={(e) => {
               const f = e.target.files?.[0];
-              if (f) void uploadImage(f);
+              if (f) uploadImage(f);
               e.target.value = "";
             }}
           />
         </label>
       </div>
       <ErrorBanner text={error} />
+
+      {canUse && video !== undefined && (
+        <div className="card video-source">
+          <div className="row">
+            <b className="grow">{t.listAfter.frames}</b>
+            {frames && (
+              <button className="link small" onClick={() => void removeFrames()}>
+                {t.listAfter.framesDelete}
+              </button>
+            )}
+          </div>
+          {uploadPct !== undefined ? (
+            <Meter label={t.listAfter.uploading} pct={uploadPct} />
+          ) : working ? (
+            <Meter
+              label={video.stage === "extracting" ? t.listAfter.extracting : video.source === "youtube" ? t.listAfter.downloading : t.listAfter.queued}
+              pct={video.progress_pct}
+            />
+          ) : frames ? (
+            <p className="muted small">
+              {t.listAfter.framesReady(frames.frame_count, clock(frames.duration_sec ?? frames.frame_count))}
+            </p>
+          ) : (
+            <>
+              {video?.status === "failed" && <p className="error small">{t.listAfter.failed(video.error)}</p>}
+              <p className="muted small">{t.listAfter.framesHint}</p>
+              <div className="row">
+                <button className="btn btn-secondary btn-sm" disabled={!videoId} onClick={() => void startYouTube()}>
+                  {t.listAfter.fromYouTube}
+                </button>
+                {recordingInput}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
       {captures.length > 0 && (
         <>
           <h3 className="col-sub">{t.console.recentCaptures}</h3>
@@ -239,5 +435,19 @@ export function VideoPanel({
         </>
       )}
     </section>
+  );
+}
+
+function Meter({ label, pct }: { label: string; pct: number }) {
+  return (
+    <div className="meter" role="progressbar" aria-label={label} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+      <div className="row">
+        <span className="small grow">{label}</span>
+        <span className="small mono">{pct}%</span>
+      </div>
+      <div className="meter-bar">
+        <i style={{ width: `${pct}%` }} />
+      </div>
+    </div>
   );
 }

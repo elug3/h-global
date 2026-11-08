@@ -511,6 +511,29 @@ func (s *Service) SaveRelayCapture(ctx context.Context, showID, staffID uuid.UUI
 	return s.Capture(ctx, c.ID)
 }
 
+// SaveVideoCapture keeps a frame of the show's recording (the video source,
+// plan 5.8) as a capture. Its place in the recording is the frame's second.
+func (s *Service) SaveVideoCapture(ctx context.Context, showID, staffID uuid.UUID, jpeg []byte, sec int) (Capture, error) {
+	sh, err := s.Store.show(ctx, showID, false)
+	if err != nil {
+		return Capture{}, err
+	}
+	if sh.Status != ShowEnded {
+		return Capture{}, apperr.Conflict("show_not_ended", "frames of the recording are used after the show ends")
+	}
+	f, err := upload.StoreOriginalImage(ctx, s.Storage, storage.CapturePrefix, jpeg)
+	if err != nil {
+		return Capture{}, err
+	}
+	c := Capture{ID: ids.New(), ShowID: showID, ObjectKey: f.Key, ContentType: f.ContentType,
+		Width: f.Width, Height: f.Height, BroadcastOffsetSec: &sec, Source: "video", CreatedBy: &staffID}
+	if err := s.Store.insertCapture(ctx, c); err != nil {
+		_ = s.Storage.Delete(context.WithoutCancel(ctx), f.Key)
+		return Capture{}, err
+	}
+	return s.Capture(ctx, c.ID)
+}
+
 // Capture returns a capture.
 func (s *Service) Capture(ctx context.Context, id uuid.UUID) (Capture, error) {
 	c, err := s.Store.capture(ctx, id)

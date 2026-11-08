@@ -75,6 +75,9 @@ func run(runHTTP, runJobs, migrateOnly bool) error {
 	defer stopJobs()
 	if runJobs {
 		(&jobs.Runner{DB: d, Jobs: a.Jobs}).Start(jobCtx)
+		// Making a recording's frames takes minutes, so it has its own
+		// goroutine instead of blocking the periodic jobs.
+		go a.Video.Run(jobCtx)
 		slog.Info("jobs started", "count", len(a.Jobs))
 	}
 	if !runHTTP {

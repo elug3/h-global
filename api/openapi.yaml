@@ -33,6 +33,7 @@ tags:
 - name: studio-catalog
 - name: studio-live
 - name: studio-relay
+- name: studio-video
 - name: studio-orders
 - name: hooks
 - name: dev
@@ -1534,6 +1535,196 @@ paths:
                   format: int64
               required:
               - seq
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  /studio-api/shows/{id}/video:
+    get:
+      tags:
+      - studio-video
+      summary: 'The show''s recording and its frames. Role: cs or higher.'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  video:
+                    oneOf:
+                    - $ref: '#/components/schemas/ShowVideo'
+                    - type: 'null'
+                required:
+                - video
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+      - staffSession: []
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    post:
+      tags:
+      - studio-video
+      summary: 'Download the recording from the show''s YouTube link. Role: cs or higher.'
+      responses:
+        '202':
+          description: Queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShowVideo'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      description: yt-dlp fetches the video, then ffmpeg makes one frame a second. Replaces earlier frames. 409 show_not_ended,
+        youtube_url_required, video_processing. YouTube may refuse server downloads; upload the file instead.
+      security:
+      - staffSession: []
+    delete:
+      tags:
+      - studio-video
+      summary: 'Remove the recording''s frames. Role: cs or higher.'
+      responses:
+        '204':
+          description: Removed
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+      - staffSession: []
+  /studio-api/shows/{id}/video/upload:
+    post:
+      tags:
+      - studio-video
+      summary: 'Upload the recording (MP4, QuickTime or WebM). Role: cs or higher.'
+      responses:
+        '202':
+          description: Queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShowVideo'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      description: Streamed to storage (default limit 8 GB, HG_VIDEO_MAX_UPLOAD_MB) and removed once its frames are made.
+        409 show_not_ended, video_processing.
+      security:
+      - staffSession: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+              required:
+              - file
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  /studio-api/shows/{id}/video/frames/{sec}:
+    get:
+      tags:
+      - studio-video
+      summary: 'The frame at second sec. Role: cs or higher.'
+      responses:
+        '200':
+          description: The frame
+          content:
+            image/jpeg: {}
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      description: 409 video_not_ready; 404 frame_not_found past the end.
+      security:
+      - staffSession: []
+      parameters:
+      - name: v
+        in: query
+        schema:
+          type: integer
+        description: The video's version, for caching.
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    - name: sec
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 0
+  /studio-api/shows/{id}/captures/video:
+    post:
+      tags:
+      - studio-video
+      summary: 'Keep a frame of the recording as a capture. Role: cs or higher.'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Capture'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      description: The capture's broadcast_offset_sec is the frame's second, so the replay link opens there. 409 video_not_ready,
+        show_not_ended.
+      security:
+      - staffSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                sec:
+                  type: integer
+                  minimum: 0
+              required:
+              - sec
     parameters:
     - name: id
       in: path
@@ -3377,6 +3568,7 @@ components:
           enum:
           - upload
           - relay
+          - video
         created_by:
           type:
           - string
@@ -3399,6 +3591,67 @@ components:
       - created_by
       - created_at
       - image_url
+    ShowVideo:
+      type: object
+      properties:
+        show_id:
+          type: string
+          format: uuid
+        source:
+          type: string
+          enum:
+          - youtube
+          - upload
+        status:
+          type: string
+          enum:
+          - queued
+          - processing
+          - ready
+          - failed
+        stage:
+          type: string
+          description: While processing.
+          enum:
+          - ''
+          - downloading
+          - extracting
+        progress_pct:
+          type: integer
+          minimum: 0
+          maximum: 100
+        duration_sec:
+          type:
+          - integer
+          - 'null'
+        frame_count:
+          type: integer
+          description: Frame n is second n of the recording (0 to frame_count-1).
+        version:
+          type: integer
+          description: Changes with every start; add ?v=<version> to frame URLs.
+        error:
+          type: string
+          description: Why it failed.
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      required:
+      - show_id
+      - source
+      - status
+      - stage
+      - progress_pct
+      - duration_sec
+      - frame_count
+      - version
+      - error
+      - created_at
+      - updated_at
+      description: A show's recording, made into one frame a second for listing after the stream (plan 5.8).
     Crop:
       type: object
       properties:
