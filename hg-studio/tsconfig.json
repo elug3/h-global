@@ -1,18 +1,20 @@
 {
+  "include": ["src", ".react-router/types/**/*", "react-router.config.ts"],
   "compilerOptions": {
     "target": "ES2022",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["node", "vite/client"],
     "module": "ESNext",
-    "moduleResolution": "Bundler",
+    "moduleResolution": "bundler",
     "jsx": "react-jsx",
+    "rootDirs": [".", "./.react-router/types"],
     "strict": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
     "skipLibCheck": true,
     "isolatedModules": true,
-    "resolveJsonModule": true,
-    "types": ["vite/client"]
-  },
-  "include": ["src"]
+    "noEmit": true,
+    "resolveJsonModule": true
+  }
 }

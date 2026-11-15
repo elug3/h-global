@@ -13,7 +13,7 @@ import { useLoad } from "../lib/hooks";
  * 방송 후 상품 등록 (plan 5.8): listing products after the stream from its
  * YouTube video, with the live console's quick listing and published list.
  */
-export function ListAfter() {
+export default function ListAfter() {
   const { id = "" } = useParams();
   const show = useLoad(() => call(api.GET("/studio-api/shows/{id}", { params: { path: { id } } })), [id]);
   const [captures, setCaptures] = useState<Capture[]>([]);

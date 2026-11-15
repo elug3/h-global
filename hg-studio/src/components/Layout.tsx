@@ -8,14 +8,15 @@ import { TODO_STATUSES } from "./order";
 
 type Item = { to: string; label: string; icon: IconName; owner?: boolean; badge?: "orders" };
 const items: Item[] = [
-  { to: "/shows", label: t.nav.shows, icon: "radio" },
+  { to: "/live", label: t.nav.live, icon: "radio" },
+  { to: "/shows", label: t.nav.history, icon: "clock" },
   { to: "/orders", label: t.nav.orders, icon: "receipt", badge: "orders" },
   { to: "/products", label: t.nav.catalog, icon: "box" },
   { to: "/staff", label: t.nav.staff, icon: "users", owner: true },
 ];
 
 /** Left rail plus the page. Desktop only (H-Global Studio is used on a PC). */
-export function Layout() {
+export default function Layout() {
   const { staff, logout, can } = useAuth();
   // Orders waiting for staff (paid, inspecting, customs check), kept current
   // by the order event stream.
@@ -28,7 +29,13 @@ export function Layout() {
   return (
     <div className="shell">
       <nav className="rail" aria-label="메뉴">
-        <div className="rail-logo">HG</div>
+        <div className="rail-brand">
+          <div className="rail-logo">HG</div>
+          <div className="rail-brand-text">
+            <b>H-Global</b>
+            <span>Studio</span>
+          </div>
+        </div>
         {items
           .filter((it) => !it.owner || can("owner"))
           .map((it) => (

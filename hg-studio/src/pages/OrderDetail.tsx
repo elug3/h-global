@@ -11,7 +11,7 @@ import { dateTime, won } from "../lib/format";
 import { ORDER_EVENTS, useDebounced, useEventStream, useLoad } from "../lib/hooks";
 
 /** One order: what was bought, where it goes, and the next step (step 4). */
-export function OrderDetail() {
+export default function OrderDetail() {
   const { id = "" } = useParams();
   const order = useLoad(() => call(api.GET("/studio-api/orders/{id}", { params: { path: { id } } })), [id]);
 

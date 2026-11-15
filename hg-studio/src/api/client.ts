@@ -2,10 +2,22 @@ import createClient from "openapi-fetch";
 import type { components, paths } from "./schema";
 import { t } from "../i18n/ko";
 
-// One client for hg-server's /studio-api. Requests go to the same origin;
-// Vite (development) or Caddy (production) forwards them to hg-server, so the
-// HttpOnly staff session cookie is sent automatically.
+/**
+ * In the browser: same-origin requests to /studio-api (the dev server or the
+ * TLS proxy forwards them to hg-server), so the HttpOnly session cookie is
+ * set and sent by the browser itself.
+ */
 export const api = createClient<paths>({ baseUrl: "", credentials: "same-origin" });
+
+/**
+ * On the server (loaders): requests go straight to hg-server, carrying the
+ * staff cookie so signed-in pages render on the server too.
+ */
+export function serverApi(request: Request) {
+  const base = process.env.HG_SERVER_URL ?? "http://localhost:8080";
+  const cookie = request.headers.get("Cookie");
+  return createClient<paths>({ baseUrl: base, headers: cookie ? { Cookie: cookie } : {} });
+}
 
 type S = components["schemas"];
 export type Staff = S["Staff"];

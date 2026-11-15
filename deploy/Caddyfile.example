@@ -1,7 +1,7 @@
 # Production on H-Global's server (plan 7.2). Caddy gets HTTPS certificates
 # automatically. Replace the domains; hg-server listens on :8080 inside the
-# Docker network. `handle` blocks keep the API from being rewritten to
-# index.html by the single-page-app fallback.
+# Docker network. `/studio-api` and `/media` go to hg-server; everything else
+# goes to that site's Node process.
 
 studio.hglobal.example {
 	handle /studio-api/* {
@@ -14,10 +14,8 @@ studio.hglobal.example {
 		reverse_proxy hg-server:8080
 	}
 	handle {
-		# H-Global Studio: static files from `npm run build` in hg-studio/
-		root * /srv/hg-studio
-		try_files {path} /index.html
-		file_server
+		# H-Global Studio: the server-rendered app (`npm start` in hg-studio/, or its Dockerfile)
+		reverse_proxy hg-studio:3001
 	}
 }
 

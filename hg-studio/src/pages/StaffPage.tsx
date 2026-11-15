@@ -9,7 +9,7 @@ import { useLoad } from "../lib/hooks";
 const ROLES = ["cs", "manager", "owner"] as const;
 
 /** Staff accounts: add, change role, deactivate, reset password. Owners only. */
-export function StaffPage() {
+export default function StaffPage() {
   const { can, staff: me } = useAuth();
   const list = useLoad(() => (can("owner") ? call(api.GET("/studio-api/staff")) : Promise.resolve({ items: [] as Staff[] })), []);
   const [error, setError] = useState<string>();

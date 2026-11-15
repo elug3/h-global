@@ -9,7 +9,7 @@ import { t } from "../i18n/ko";
 import { fromLocalInput, toLocalInput } from "../lib/format";
 import { useLoad } from "../lib/hooks";
 
-export function ShowSetup() {
+export default function ShowSetup() {
   const { id = "" } = useParams();
   const { can } = useAuth();
   const navigate = useNavigate();
@@ -42,7 +42,7 @@ export function ShowSetup() {
     if (!confirm(t.setup.deleteConfirm)) return;
     try {
       await call(api.DELETE("/studio-api/shows/{id}", { params: { path: { id } } }));
-      navigate("/shows", { replace: true });
+      navigate("/live", { replace: true });
     } catch (e) {
       setActionError(errorText(e));
     }
@@ -51,7 +51,7 @@ export function ShowSetup() {
   return (
     <div className="page">
       <header className="page-head">
-        <Link to="/shows" className="back" aria-label={t.shows.title}>
+        <Link to={sh.status === "ended" ? `/shows/${id}/after` : "/live"} className="back" aria-label={sh.status === "ended" ? t.after.title : t.nav.live}>
           <Icon name="back" />
         </Link>
         <h1>{sh.title}</h1>

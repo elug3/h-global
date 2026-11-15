@@ -46,7 +46,7 @@ async function signIn(page: Page) {
   await page.getByLabel("이메일").fill("owner@hglobal.test");
   await page.getByLabel("비밀번호").fill("owner-password");
   await page.getByRole("button", { name: "로그인" }).click();
-  await expect(page.getByRole("heading", { name: "방송", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "실시간", exact: true })).toBeVisible();
 }
 
 test("orders from a stream, then the after-stream screen, products and staff", async ({ page }) => {
@@ -156,7 +156,7 @@ test("orders from a stream, then the after-stream screen, products and staff", a
   await expect(page.getByText("−₩98,000")).toBeVisible();
 
   // 4. After the stream: sales, keep listed, sale period, details to fill, recap.
-  await menu(page, "방송").click();
+  await menu(page, "히스토리").click();
   await page.locator(".show-row", { hasText: "주말 특가 라이브" }).getByRole("link", { name: "방송 후 정리" }).click();
   await expect(page.getByRole("heading", { name: "주말 특가 라이브" })).toBeVisible();
   const stats = page.getByTestId("stats");

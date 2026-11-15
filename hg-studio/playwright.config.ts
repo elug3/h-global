@@ -45,11 +45,11 @@ export default defineConfig({
       },
     },
     {
-      command: "npx vite --port 3101 --strictPort",
+      command: "npx react-router dev --port 3101 --strictPort",
       url: STUDIO,
-      timeout: 60_000,
+      timeout: 90_000,
       reuseExistingServer: false,
-      env: { HG_SERVER_URL: SERVER },
+      env: { PORT: "3101", HG_SERVER_URL: SERVER },
     },
   ],
 });

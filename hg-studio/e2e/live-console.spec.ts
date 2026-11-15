@@ -31,7 +31,7 @@ test("stream setup to quick listing in the live console", async ({ page }) => {
   await expect(page.getByRole("alert")).toHaveText("이메일 또는 비밀번호가 맞지 않습니다.");
   await page.getByLabel("비밀번호").fill("owner-password");
   await page.getByRole("button", { name: "로그인" }).click();
-  await expect(page.getByRole("heading", { name: "방송", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "실시간", exact: true })).toBeVisible();
 
   // 2. Create a stream and prepare it.
   await page.getByLabel("새 방송 만들기").fill("동대문 창고 투어 — 가방 & 뷰티");

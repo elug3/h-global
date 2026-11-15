@@ -10,7 +10,7 @@ import { clock, dateTime, won } from "../lib/format";
 import { useLoad } from "../lib/hooks";
 
 /** After the stream (plan 5.7): sales, what stays listed, details to fill, recap (step 5). */
-export function AfterShow() {
+export default function AfterShow() {
   const { id = "" } = useParams();
   const { can } = useAuth();
   const navigate = useNavigate();

@@ -15,7 +15,7 @@ import { LIVE_EVENTS, useDebounced, useEventStream, useInterval, useLoad, useNow
  * The live console (plan 6, screen 2): stream and capture, quick listing,
  * and the published list, side by side so the CS rep never changes pages.
  */
-export function LiveConsole() {
+export default function LiveConsole() {
   const { id = "" } = useParams();
   const { can } = useAuth();
   const now = useNow();

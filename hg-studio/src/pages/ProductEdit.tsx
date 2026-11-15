@@ -10,7 +10,7 @@ import { won } from "../lib/format";
 import { useLoad } from "../lib/hooks";
 
 /** Edit one product: details, photos, inspection media, stock (step 5). */
-export function ProductEdit() {
+export default function ProductEdit() {
   const { id = "" } = useParams();
   const back = (useLocation().state as { from?: string } | null)?.from ?? "/products";
   const product = useLoad(() => call(api.GET("/studio-api/products/{id}", { params: { path: { id } } })), [id]);

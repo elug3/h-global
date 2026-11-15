@@ -11,7 +11,7 @@ const PAGE = 50;
 const STATUSES = ["draft", "live", "hidden", "archived"];
 
 /** All products, with search and filters; create one by hand (step 5). */
-export function Products() {
+export default function Products() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const status = params.get("status") ?? "";

@@ -24,7 +24,7 @@ function countFor(tab: Tab, counts?: OrderCounts): number | undefined {
 }
 
 /** Orders by status, newest first, with search and live updates (step 4). */
-export function Orders() {
+export default function Orders() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const tab = TABS.find((x) => x.key === params.get("tab")) ?? TABS[0];
