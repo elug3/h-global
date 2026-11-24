@@ -3,6 +3,7 @@
 # Studio API: http://localhost:8080/studio-api  (owner@hglobal.test / owner-password)
 # Storefront API: http://localhost:8080/api
 # Storefront: run `npm run dev` in storefront/ (http://localhost:3000, forwards /api to :8080).
+# hg-media: http://localhost:8090 (token dev-only-media-token-change-me unless HG_MEDIA_TOKEN is set)
 name: hglobal-dev
 
 services:
@@ -48,6 +49,26 @@ services:
     volumes:
       - storage:/data
 
+  # Live stream frames for the console (plan 5.5). Only Studio's server calls
+  # it; Studio needs HG_MEDIA_URL=http://localhost:8090 and the same token.
+  hg-media:
+    build: ../hg-media
+    environment:
+      HG_MEDIA_TOKEN: ${HG_MEDIA_TOKEN:-dev-only-media-token-change-me}
+      # PRISM's custom RTMP destination: rtmp://localhost:1935/live/<key made in 방송 준비, the same for every show>
+      HG_MEDIA_RTMP_PUBLIC: ${HG_MEDIA_RTMP_PUBLIC:-localhost:1935}
+      # PRISM's broadcast goes on to YouTube with the stream key saved in 방송 준비.
+      # Point this at a test RTMP server to keep a dev broadcast off the real channel.
+      HG_MEDIA_YOUTUBE_URL: ${HG_MEDIA_YOUTUBE_URL:-rtmps://a.rtmp.youtube.com/live2}
+    ports:
+      - "8090:8090"
+      - "1935:1935"
+    volumes:
+      # The RTMP stream key's hash (the key is shown once, in 방송 준비) and the
+      # YouTube stream key.
+      - media:/data
+
 volumes:
   pgdata:
   storage:
+  media:

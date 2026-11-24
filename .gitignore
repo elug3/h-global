@@ -34,3 +34,6 @@ go.work.sum
 
 # hg-server local file storage
 hg-server/data/
+
+# hg-media keeps its stream keys here when run outside Docker
+hg-media/data/

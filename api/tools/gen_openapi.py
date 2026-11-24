@@ -289,8 +289,8 @@ op("POST", "/studio-api/shows/{id}/end", "studio-live", "End the show." + role("
 op("GET", "/studio-api/shows/{id}/events", "studio-live", "Show event stream (staff)." + role("cs"), SSE, STAFF)
 op("POST", "/studio-api/shows/{id}/captures", "studio-live", "Upload a captured frame or screenshot." + role("cs"), resp(ref("Capture"), "Created", "201"), STAFF,
    request=upload_body({}),
-   params=[q("offset_sec", I(minimum=0, maximum=86400), "After the show: the second of the recording the screenshot is from (the Studio player's time). Ignored while live.")],
-   desc="Stored unchanged (JPEG or PNG). While the show is live, broadcast_offset_sec is estimated from the time; after it ends, it is offset_sec (or null).")
+   params=[q("offset_sec", I(minimum=0, maximum=86400), "The capture's place in the broadcast: after the show, the Studio player's time; while live, the place hg-media gives a stream frame. Without it, a live show's capture is placed by the clock.")],
+   desc="Stored unchanged (JPEG or PNG). broadcast_offset_sec is offset_sec when given; otherwise, while live, estimated from the time, and after the end null.")
 op("GET", "/studio-api/captures/{id}", "studio-live", "Capture details." + role("cs"), resp(ref("Capture")), STAFF)
 op("GET", "/studio-api/captures/{id}/image", "studio-live", "Capture image." + role("cs"),
    {"200": {"description": "The image", "content": {"image/jpeg": {}, "image/png": {}}}}, STAFF)

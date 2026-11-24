@@ -12,7 +12,8 @@ export default defineConfig({
     port: Number(process.env.PORT ?? 3001),
     proxy: {
       "/studio-api": { target: server, changeOrigin: false },
-      "/media": { target: server, changeOrigin: false },
+      // Not /media-api: that is this server's own route to hg-media.
+      "^/media/": { target: server, changeOrigin: false },
     },
   },
 });

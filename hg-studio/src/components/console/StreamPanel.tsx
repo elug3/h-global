@@ -1,5 +1,13 @@
 import { useEffect, useState } from "react";
-import { api, call, errorText, upload, type Capture, type FrameInfo, type RelayStatus } from "../../api/client";
+import { api, call, errorText, upload, type Capture, type RelayStatus } from "../../api/client";
+import {
+  captureMediaFrame,
+  mediaFrameURL,
+  mediaFrames,
+  mediaPreviewURL,
+  type MediaFrame,
+  type MediaStatus,
+} from "../../api/media";
 import { t } from "../../i18n/ko";
 import { Icon } from "../Icon";
 import { ErrorBanner, LivePill } from "../ui";
@@ -9,15 +17,50 @@ function isTyping(el: EventTarget | null): boolean {
   return el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName);
 }
 
+/** hg-media's inputs, or hg-server's SRT relay when hg-media runs nothing for the show. */
+export type StreamSource = "relay" | "prism" | "youtube";
+
+/** A frame to pick from, whichever input it came from. */
+type Pick = { seq: number; url: string; offsetSec: number | null; media?: MediaFrame };
+
+// Stepping back shows STEP_COUNT frames about half a second apart. hg-media
+// keeps several frames a second, so it fetches more and thins them out.
+const STEP_COUNT = 12;
+const STEP_FETCH = 80;
+const STEP_GAP_MS = 500;
+
+/** Keeps the newest frame and then frames at least STEP_GAP_MS older than the last kept one. */
+function spaced(frames: Pick[]): Pick[] {
+  const out: Pick[] = [];
+  let last = Infinity;
+  for (const f of [...frames].reverse()) {
+    const at = f.media ? Date.parse(f.media.at) : NaN;
+    if (Number.isNaN(at) || last - at >= STEP_GAP_MS) {
+      out.unshift(f);
+      last = at;
+      if (out.length === STEP_COUNT) break;
+    }
+  }
+  return out;
+}
+
 /**
- * The stream column: the relay's live preview, Capture (Space), stepping back
- * through recent frames, and the paste/upload fallbacks.
+ * The stream column: the input switch (PRISM sending RTMP to hg-media, or the
+ * YouTube live pulled by hg-media; hg-server's SRT relay when neither is on),
+ * the live preview, Capture (Space), stepping
+ * back through recent frames, and the paste/upload fallbacks.
  */
 export function StreamPanel({
   showId,
   live,
+  source,
   relay,
   relayDisabled,
+  media,
+  mediaError,
+  hasYouTube,
+  switching,
+  onSource,
   captures,
   selected,
   onCapture,
@@ -25,8 +68,14 @@ export function StreamPanel({
 }: {
   showId: string;
   live: boolean;
+  source: StreamSource;
   relay?: RelayStatus;
   relayDisabled: boolean;
+  media?: MediaStatus | null;
+  mediaError?: string;
+  hasYouTube: boolean;
+  switching: boolean;
+  onSource: (s: "prism" | "youtube") => void;
   captures: Capture[];
   selected?: string;
   onCapture: (c: Capture) => void;
@@ -34,13 +83,37 @@ export function StreamPanel({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const [frames, setFrames] = useState<FrameInfo[]>();
-  const receiving = !!relay?.receiving;
+  const [frames, setFrames] = useState<Pick[]>();
+  const youtube = source === "youtube";
+  const fromMedia = source !== "relay";
+  const receiving = fromMedia ? !!media?.receiving : !!relay?.receiving;
+  // Frames stay pickable after the sender stops or YouTube's broadcast ends.
+  const hasFrames = fromMedia ? (media?.frames_buffered ?? 0) > 0 : receiving;
 
-  async function captureSeq(seq: number) {
-    const c = await call(
-      api.POST("/studio-api/shows/{id}/captures/relay", { params: { path: { id: showId } }, body: { seq } }),
+  // A new input means new frames.
+  useEffect(() => setFrames(undefined), [source]);
+
+  async function list(limit: number): Promise<Pick[]> {
+    if (fromMedia) {
+      return (await mediaFrames(showId, limit)).map((f) => ({
+        seq: f.seq,
+        url: mediaFrameURL(showId, f.seq),
+        offsetSec: f.offset_sec,
+        media: f,
+      }));
+    }
+    const res = await call(
+      api.GET("/studio-api/shows/{id}/frames", { params: { path: { id: showId }, query: { limit } } }),
     );
+    return res.items.map((f) => ({ seq: f.seq, url: f.url, offsetSec: f.offset_sec }));
+  }
+
+  async function capturePick(p: Pick) {
+    const c = p.media
+      ? await captureMediaFrame(showId, p.media)
+      : await call(
+          api.POST("/studio-api/shows/{id}/captures/relay", { params: { path: { id: showId } }, body: { seq: p.seq } }),
+        );
     onCapture(c);
   }
 
@@ -49,12 +122,9 @@ export function StreamPanel({
     setBusy(true);
     setError(undefined);
     try {
-      const res = await call(
-        api.GET("/studio-api/shows/{id}/frames", { params: { path: { id: showId }, query: { limit: 1 } } }),
-      );
-      const latest = res.items[res.items.length - 1];
+      const latest = (await list(1)).at(-1);
       if (!latest) throw new Error(t.errors.no_frames);
-      await captureSeq(latest.seq);
+      await capturePick(latest);
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -65,10 +135,7 @@ export function StreamPanel({
   async function showFrames() {
     setError(undefined);
     try {
-      const res = await call(
-        api.GET("/studio-api/shows/{id}/frames", { params: { path: { id: showId }, query: { limit: 12 } } }),
-      );
-      setFrames(res.items);
+      setFrames(fromMedia ? spaced(await list(STEP_FETCH)) : await list(STEP_COUNT));
     } catch (e) {
       setError(errorText(e));
     }
@@ -89,7 +156,7 @@ export function StreamPanel({
   // Space captures; Ctrl+V pastes an image, unless the user is typing.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.code === "Space" && !isTyping(e.target) && receiving) {
+      if (e.code === "Space" && !isTyping(e.target) && hasFrames) {
         e.preventDefault();
         void captureNow();
       }
@@ -110,16 +177,57 @@ export function StreamPanel({
     };
   });
 
+  let waiting: string;
+  if (youtube) {
+    waiting =
+      media?.state === "ended"
+        ? t.console.youtubeEndedHint
+        : media?.state === "retrying"
+          ? t.console.youtubeRetryHint
+          : t.console.youtubeStartingHint;
+  } else if (source === "prism") {
+    waiting = t.console.prismWaitingHint;
+  } else {
+    waiting = relayDisabled ? t.setup.relayDisabled : t.console.waitingHint;
+  }
+
   return (
     <section className="col-stream" aria-label={t.console.stream}>
-      <h2 className="col-title">{t.console.stream}</h2>
+      <div className="col-head">
+        <h2 className="col-title">{t.console.stream}</h2>
+        <div className="seg" role="group" aria-label={t.console.source}>
+          <button
+            className={source === "prism" ? "on" : ""}
+            aria-pressed={source === "prism"}
+            disabled={!live || switching}
+            onClick={() => source !== "prism" && onSource("prism")}
+            data-testid="source-prism"
+          >
+            {t.console.sourcePrism}
+          </button>
+          <button
+            className={youtube ? "on" : ""}
+            aria-pressed={youtube}
+            disabled={!live || switching || !hasYouTube}
+            title={hasYouTube ? undefined : t.errors.youtube_url_required}
+            onClick={() => !youtube && onSource("youtube")}
+          >
+            {t.console.sourceYouTube}
+          </button>
+        </div>
+      </div>
+      <ErrorBanner text={mediaError} />
       <div className="preview">
         {receiving ? (
-          <img src={`/studio-api/shows/${showId}/preview`} alt={t.console.stream} />
+          <img
+            key={fromMedia ? `${source}-${media?.started_at}` : "relay"}
+            src={fromMedia ? mediaPreviewURL(showId) : `/studio-api/shows/${showId}/preview`}
+            alt={t.console.stream}
+          />
         ) : (
           <div className="preview-empty">
             <Icon name="radio" size={32} />
-            <p>{relayDisabled ? t.setup.relayDisabled : t.console.waitingHint}</p>
+            <p>{waiting}</p>
           </div>
         )}
         {receiving && (
@@ -130,7 +238,7 @@ export function StreamPanel({
       </div>
       <button
         className="btn btn-primary btn-big btn-full"
-        disabled={!live || !receiving || busy}
+        disabled={!live || !hasFrames || busy}
         onClick={() => void captureNow()}
       >
         <Icon name="camera" size={22} />
@@ -138,7 +246,7 @@ export function StreamPanel({
         <kbd>{t.console.captureKey}</kbd>
       </button>
       <div className="row">
-        <button className="btn btn-secondary grow" disabled={!live || !receiving} onClick={() => void showFrames()}>
+        <button className="btn btn-secondary grow" disabled={!live || !hasFrames} onClick={() => void showFrames()}>
           {t.console.stepBack}
         </button>
         <label className={"btn btn-secondary grow" + (!live ? " disabled" : "")}>
@@ -164,9 +272,9 @@ export function StreamPanel({
       {frames && (
         <div className="frames" aria-label={t.console.stepBack}>
           {frames.map((f) => (
-            <button key={f.seq} className="frame" onClick={() => void captureSeq(f.seq).catch((e) => setError(errorText(e)))}>
+            <button key={f.seq} className="frame" onClick={() => void capturePick(f).catch((e) => setError(errorText(e)))}>
               <img src={f.url} alt="" />
-              <span>{f.offset_sec !== null ? `${f.offset_sec}s` : ""}</span>
+              <span>{f.offsetSec !== null ? `${f.offsetSec}s` : ""}</span>
             </button>
           ))}
         </div>

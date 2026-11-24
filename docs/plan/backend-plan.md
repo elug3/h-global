@@ -1,6 +1,6 @@
-# H-Global Backend Plan (draft v8)
+# H-Global Backend Plan (draft v9)
 
-> Status: 2026-11-08. Phase 1 core of hg-server is built (see "Implementation status" below and
+> Status: 2026-11-19. Phase 1 core of hg-server is built (see "Implementation status" below and
 > [hg-server/README.md](../../hg-server/README.md)). Covers hg-server and how storefront and hg-studio
 > connect to it.
 > Builds on: the live commerce plan (`docs/plan/livestream-commerce-plan.md` on branch
@@ -19,8 +19,13 @@
 > v8: **OBS is optional** (D9). hg-server keeps the product list the same whatever the source;
 > hg-studio and hg-agent list products from **three sources: manual, OBS stream and video**
 > (yt-dlp or an uploaded recording), also after the stream (D11, 5.8).
+> v9: the broadcast runs from **PRISM Live Studio straight to YouTube**, and the live stream moves
+> **out of hg-server into its own program, hg-media** (D9, D12, 5.5). hg-media takes frames from a
+> YouTube pull or from PRISM's RTMP output (always copying it on to YouTube, from 2026-11-24); hg-server only
+> stores the captures. This replaces
+> v4's relay in the broadcast path.
 
-## Implementation status (2026-11-08)
+## Implementation status (2026-11-19)
 
 hg-server's Phase 1 core is in [`hg-server/`](../../hg-server/README.md), with the HTTP contract in
 [`api/openapi.yaml`](../../api/openapi.yaml).
@@ -82,8 +87,12 @@ continue, and each item is on sale for `display_days_after` days from its listin
 with yt-dlp (or takes an uploaded MP4) and makes one frame a second; in 방송 후 상품 등록, Space
 captures the frame at the YouTube player's time (5.8).
 
-**Not built yet:** OBS as a per-show choice
-(D9; today the relay is a server setting), YouTube Data API, hg-agent (5.6),
+**Plan change (2026-11-19):** the live stream moves to **hg-media** (D9, D12, 5.5). Built:
+hg-media's YouTube pull, PRISM's RTMP input with one fixed key and an always-on listener and the automatic copy to YouTube,
+and the **PRISM | YouTube** switch in the live console. Still to do: removing the SRT relay
+(`internal/relay`, its routes and `HG_RELAY_*`) from hg-server.
+
+**Not built yet:** removing the SRT relay from hg-server (5.5), the YouTube Data API viewer count, hg-agent (5.6),
 notifications, a real payment provider (D2), Kakao sign-in (D3), saved addresses on the account
 (kept on the device for now), cart, reviews, 1:1 chat, the internal API, the recap share image
 (5.7), and editing a product's options after it is created.
@@ -103,14 +112,14 @@ YouTube polling) in the same process.
 
 Two supporting processes run beside the three programs:
 
-- **media-relay** (optional, D9) receives an OBS broadcast, copies it to YouTube and taps frames
-  and audio (5.5). The prototype runs inside hg-server with ffmpeg; a media server such as MediaMTX
-  can take over later.
+- **hg-media** (D12) takes the live stream: it pulls the show's YouTube live, or receives
+  PRISM's RTMP output (always copying it on to YouTube), and keeps the last minute of frames for the staff preview and capture
+  (5.5). It is its own program and container; hg-server does not know whether a stream is running.
 - **hg-agent** watches the frames and drafts listing proposals (5.6). It is hg-server's own code
   and image started in a different mode (`hg-server --agent`). It never touches the database.
 
-Products reach the list from **three sources**: manual (a screenshot or photo), the OBS stream
-through the relay, and the show's video (yt-dlp or an uploaded recording). hg-server treats them
+Products reach the list from **three sources**: manual (a screenshot or photo), the live stream
+through hg-media, and the show's video (yt-dlp or an uploaded recording). hg-server treats them
 the same; only where the frame comes from differs (5.8).
 
 The main difference from Dupli1 is the product model. **Dupli1 needs brands, styles, colors, sizes
@@ -164,11 +173,12 @@ The recommendation is in the second column.
 | D4 | When is a one-of-a-kind item held for the buyer? | **At "Buy now" / start of checkout, for 10 minutes.** | Two viewers will press Buy on the same bag in the same second. Holding at Buy now means the one who gets it can finish the address and customs steps without losing it. The Figma checkout already shows this timer. |
 | D5 | Quantity unknown on location | **Stock mode "until sold out"**: no count, sellable until the CS rep marks it sold out. Ask for a count whenever one is known. | It's our own model, so no fake ceiling is needed. The risk is overselling; the console shows orders arrive per item so the CS rep can stop in time. |
 | D6 | Days on sale after a stream | **Setting per stream, default 3.** Items are hidden, not deleted, and can be kept permanently. | From the meeting; the number of days was not decided. |
-| D7 | Hosting | **Decided 2026-11-07: H-Global's own server.** Docker Compose on that machine: the apps, hg-server, PostgreSQL 18, the media relay, and a TLS proxy (7.2). Files on local disk, backed up off the machine. | Needs the server's details (7.2) before the first deployment. Upload bandwidth matters for the relay. |
+| D7 | Hosting | **Decided 2026-11-07: H-Global's own server.** Docker Compose on that machine: the apps, hg-server, hg-media, PostgreSQL 18, and a TLS proxy (7.2). Files on local disk, backed up off the machine. | Needs the server's details (7.2) before the first deployment. With PRISM going straight to YouTube, the server only downloads the stream (5.5). |
 | D8 | Web stack for storefront and hg-studio | **TypeScript + React Router**, the stack Dupli1's web apps already use: storefront server-rendered, hg-studio as a single-page app. | The team already knows it. The storefront needs server rendering so product and recap links show a title, price and photo when shared on KakaoTalk; hg-studio sits behind a login and needs none. |
-| D9 | How the broadcast reaches YouTube | **Decided 2026-11-08: OBS is optional.** A show may go straight to YouTube from any app (phone, YouTube Studio, OBS's own YouTube profile); staff then list manually or from the video (5.8). When a show uses OBS, it streams to **hg-server's media relay** (5.5), which copies it to YouTube and taps frames and audio. Today the relay is a server setting (`HG_RELAY_ENABLED`); a per-show choice in stream setup is planned. | With the relay, frames arrive seconds before YouTube shows them and at full quality, but the relay must be up for YouTube to get the stream. Without it nothing extra runs on location, at the cost of capturing by hand or after the stream. |
+| D9 | How the broadcast reaches YouTube | **Decided 2026-11-19: PRISM Live Studio streams straight to YouTube when it can.** Frames for listing come from hg-media (5.5): PRISM's second output over RTMP, or a pull of the YouTube live. If PRISM cannot send to two destinations at once, it sends only to hg-media, which copies the stream unchanged to YouTube. **Updated 2026-11-24: a broadcast that comes in through PRISM always goes on to YouTube.** The copy follows PRISM's connection (no switch, no show, no console), with the channel's YouTube stream key saved once in 방송 준비. Replaces the 2026-11-08 decision, where OBS streamed through hg-server's relay to YouTube. | Straight to YouTube: if hg-media or the server fails, the broadcast continues and staff capture by hand. Through hg-media's copy: the broadcast stops with the server, so PRISM keeps a second profile that streams straight to YouTube. The YouTube pull is 5–20 s behind; PRISM's RTMP output is about 1–2 s behind at full quality. |
 | D10 | May the agent publish by itself? | **No. It prepares a listing; a CS rep approves it with one tap** (5.6). Revisit after measuring accuracy. | A misheard price is a money error. Approval still cuts the rep's work from about 60 seconds to a few seconds per item. |
-| D11 | Where listings come from | **Decided 2026-11-08: three sources, one product list.** Manual, OBS stream and video (yt-dlp from the show's YouTube link, or the recording uploaded as a file). hg-server keeps one listing path for all of them; hg-studio and hg-agent pick the source (5.8). | Streams without OBS, and products missed on air, can still be listed with a number and a replay link. |
+| D11 | Where listings come from | **Decided 2026-11-08: three sources, one product list.** Manual, live stream (hg-media) and video (yt-dlp from the show's YouTube link, or the recording uploaded as a file). hg-server keeps one listing path for all of them; hg-studio and hg-agent pick the source (5.8). | Streams without hg-media, and products missed on air, can still be listed with a number and a replay link. |
+| D12 | Where the live stream is handled | **Decided 2026-11-19: in hg-media, a separate program** (Go, its own container), not in hg-server or hg-studio. hg-media owns the stream input, the frame buffer, the preview and the stream's status. hg-studio's server talks to it after checking the staff session; captures reach hg-server through the normal capture upload. | hg-server keeps business rules only and never waits on video. hg-studio is redeployed and reloaded often, and a running stream must survive that. hg-media can restart without touching the shop. |
 
 ## 3. Programs and code layout
 
@@ -181,7 +191,8 @@ pull request.
 h-global/
   hg-server/            # Go module: the monolith
   storefront/           # customer web app (TypeScript, React Router, server-rendered)
-  hg-studio/            # staff web app (TypeScript, React Router, single-page app)
+  hg-studio/            # staff web app (TypeScript, React Router, server-rendered)
+  hg-media/             # Go: the live stream (PRISM RTMP, YouTube pull), frames, preview, copy to YouTube
   api/openapi.yaml      # the HTTP contract between hg-server and the two apps
   deploy/               # docker-compose, reverse proxy config, environment examples
   docs/
@@ -251,9 +262,9 @@ route even by mistake:
 - **storefront renders on the server** for the home, live, product and recap pages, calling
   hg-server from its own server, so shared links carry Open Graph tags (title, price, photo).
 - **hg-studio** is a single-page app served as static files by a small server that also does the
-  proxying. It does not capture the YouTube tab itself: frames come from hg-server's broadcast relay
-  (5.5) when the show uses OBS, or from a pasted or uploaded screenshot, or from the show's video
-  (5.8), so it works in any modern browser.
+  proxying. It does not capture the YouTube tab itself: frames come from hg-media (5.5) through
+  hg-studio's own server (`/media-api`), or from a pasted or uploaded screenshot, or from the
+  show's video (5.8), so it works in any modern browser.
 - The apps hold **no business rules**. Prices, stock, numbering and order status are decided by
   hg-server only.
 
@@ -263,13 +274,13 @@ route even by mistake:
 |---|---|---|
 | `storefront` | `hglobal.example` | hg-server (internal network) |
 | `hg-studio` | `studio.hglobal.example` | hg-server (internal network) |
-| `hg-server` | not public, except `/hooks/*` for the payment provider | PostgreSQL, object storage, YouTube (Data API; video via yt-dlp, 5.8), payment provider, email, Telegram, media relay |
-| `media-relay` (optional) | `ingest.hglobal.example` (SRT port only) | receives an OBS broadcast, pushes it to YouTube, gives hg-server frames and the staff preview, gives hg-agent audio (5.5). The prototype runs inside the hg-server container (UDP 9000). |
-| `hg-agent` | not public | hg-server `/internal-api` (private network), media-relay (audio), model APIs, speech-to-text (5.6) |
+| `hg-server` | not public, except `/hooks/*` for the payment provider | PostgreSQL, object storage, YouTube (Data API; video via yt-dlp, 5.8), payment provider, email, Telegram |
+| `hg-media` | not public, except its RTMP port (1935) for PRISM | YouTube (live pull with yt-dlp and ffmpeg; the optional copy over RTMPS); called only by hg-studio's server with a shared token; later gives hg-agent frames and audio (5.5) |
+| `hg-agent` | not public | hg-server `/internal-api` (private network), hg-media (frames, audio), model APIs, speech-to-text (5.6) |
 
 - One reverse proxy (TLS) in front routes the two domains and `/hooks/*`.
-- The media relay is reached directly by the broadcaster on its ingest port. It is not behind the
-  web proxy.
+- hg-media's RTMP port (1935) is reached directly by the broadcaster. It is not
+  behind the web proxy. Its HTTP API stays on the internal network.
 - hg-server, its job runner and hg-agent are one image started in different modes. `--http` and
   `--jobs` run in one process by default and can be split later; `--agent` always runs as its own
   container, so it can be restarted, scaled down or switched off without touching the shop.
@@ -320,7 +331,7 @@ available = unlimited until marked sold out          (stock_mode = until_sold_ou
 
 | Entity | Fields | Rules |
 |---|---|---|
-| **Show** | `id`, `youtube_video_id`, `title`, `scheduled_at`, `status` (`draft`, `scheduled`, `live`, `ended`), `started_at`, `ended_at`, `display_days_after`, `next_number`, `host_name`, `ingest_key_version`, `ingest_started_at`, `created_by` | `started_at` is when staff pressed 방송 시작. `ingest_started_at` is when the relay first received the stream (5.5); it is empty for a show without OBS. The ingest key is derived from a server secret and the version, so nothing secret is stored. |
+| **Show** | `id`, `youtube_video_id`, `title`, `scheduled_at`, `status` (`draft`, `scheduled`, `live`, `ended`), `started_at`, `ended_at`, `display_days_after`, `next_number`, `host_name`, `ingest_key_version`, `ingest_started_at`, `created_by` | `started_at` is when staff pressed 방송 시작. `ingest_started_at` is when the relay first received the stream; it and `ingest_key_version` go away with the relay (5.5). The ingest key is derived from a server secret and the version, so nothing secret is stored. |
 | **Show item** | `id`, `show_id`, `number`, `source` (`captured`, `matched`), `product_id`, `pinned`, `broadcast_offset_sec`, `capture_id`, `keep_listed`, `hide_at`, `published_at`, `published_by` | `number` is unique per show and **never reused or renumbered once the show is live**. |
 | **Capture** | `id`, `show_id`, `object_key`, `content_type`, `width`, `height`, `broadcast_offset_sec`, `source` (`relay`, `upload`; `video` planned, 5.8), `created_by` | A full-resolution frame from the relay's ring buffer, an uploaded screenshot or photo, or (planned) a frame of the show's video. The crop is applied at quick listing; the cropped image becomes the product's first photo. |
 
@@ -341,7 +352,8 @@ hg-studio                               hg-server
   │ POST /studio-api/shows/{id}/captures/relay { seq } ▶ take that frame from the relay's ring
   │                                    buffer, save it, offset = its time in the stream
   │   or POST /studio-api/shows/{id}/captures (file) ▶ a pasted or uploaded screenshot,
-  │                                    offset estimated (5.8)
+  │                                    offset estimated (5.8); also a frame taken from
+  │                                    hg-media, with its offset_sec (5.5)
   │ ◀── capture (+ match suggestions, Phase 2)
   │ POST /studio-api/shows/{id}/items/quick (Idempotency-Key)
   │      { capture_id, crop, price, title?, options[], stock }
@@ -384,10 +396,9 @@ hg-studio                               hg-server
 - YouTube Data API v3, `videos.list?part=liveStreamingDetails,snippet`: actual start time and
   concurrent viewers, polled every 30 s while a show is live (about 360 quota units for a 3-hour
   stream; the default daily quota is 10,000).
-- When the show uses OBS, the **video reaches YouTube through hg-server's relay** (5.5); otherwise
-  the broadcaster streams to YouTube directly (D9). The Data API is used only for the viewer count
-  and to confirm the stream is live.
-- Broadcast offset: with the relay, the frame's time in the relayed stream (exact); with a video
+- PRISM Live Studio streams to YouTube directly (D9). The Data API is used for the viewer count,
+  and hg-studio's server uses it to find the channel's current live video on `/live`.
+- Broadcast offset: with an hg-media frame, its capture time from the stream (5.5); with a video
   frame, its time in the video (exact); with a screenshot during the stream, the time since
   `started_at` minus `HG_STREAM_DELAY` (an estimate). Replay link:
   `youtube.com/watch?v={id}&t={offset}s`.
@@ -395,75 +406,98 @@ hg-studio                               hg-server
 - API key stored as a secret, not in the repo. If YouTube's API is unreachable, the viewer count is
   hidden. Listing never waits on YouTube.
 
-### 5.5 Broadcast relay: frames before YouTube (optional)
+### 5.5 Live stream: hg-media (D9, D12)
 
-The relay is used only when a show streams with OBS (D9). A show without it still runs: staff
-list from screenshots during the stream or from the video afterwards (5.8). The prototype is
-described in [docs/prototype/relay.md](../prototype/relay.md); it uses ffmpeg inside hg-server and an
-MJPEG preview instead of the media server and WebRTC below.
-
-**Problem.** Taking frames from YouTube is too slow. YouTube adds roughly 5–30 seconds of delay
-(depending on the stream's latency setting) and recompresses the picture, so a listing starts late
-and from a blurry frame.
-
-**Design.** The broadcaster sends the stream to **hg-server's relay** instead of to YouTube. The
-relay passes the same stream on to YouTube and, at the same moment, hands frames to hg-server (for
-the CS rep and hg-agent) and audio to hg-agent.
+hg-media is a separate Go program that turns the show's live stream into frames for the CS rep
+(and later hg-agent). hg-server is not in the video path and does not know whether a stream is
+running; hg-studio decides which input to use and saves the frame staff pick as a normal capture.
 
 ```
- camera / OBS on location
-        │ SRT (or RTMP), one upload, per-show ingest key
+ PRISM Live Studio on location ─── RTMP ───▶ YouTube ──▶ viewers
+        │                                     ▲  │
+        │ RTMP (the PRISM path)               │  │ HLS pull: yt-dlp finds the stream, ffmpeg reads it
+        │ rtmp://<server>:1935/live/<key>     │  │
+        ▼                       copy (always) │  ▼
+ ┌──────────────────────── hg-media ────────────────────────┐
+ │ input: prism | youtube  ─▶ JPEG frames, 8 fps ─▶ ring buffer (last 60 s) ──▶ MJPEG preview
+ │ while PRISM is connected: copy unchanged ─▶ YouTube (RTMPS, channel key saved in 방송 준비)
+ └──────────────────────────────▲───────────────────────────┘
+                                │ /v1/streams/{show}  (shared token, internal network)
+ hg-studio server (/media-api: staff session and role checked with hg-server)
+                                │
+ live console: PRISM | YouTube switch, preview, Space = capture, step back
+        │ the chosen frame
         ▼
- ┌──────────── media-relay ────────────┐
- │ receive ──┬─▶ copy to YouTube (RTMPS, no re-encode) ──▶ YouTube ──▶ viewers (5–30 s later)
- │           ├─▶ frame tap: 2 fps, full resolution ──────▶ hg-server ring buffer (last 120 s)
- │           ├─▶ audio tap: 16 kHz mono ─────────────────▶ hg-agent: speech-to-text ──▶ transcript
- │           └─▶ low-latency preview (WebRTC) ───────────▶ hg-studio live console
- └─────────────────────────────────────┘
+ hg-server  POST /studio-api/shows/{id}/captures?offset_sec=  (the existing upload)
 ```
 
-- **Copy, don't re-encode.** The relay forwards the original H.264/AAC stream to YouTube unchanged.
-  That uses almost no CPU, keeps the original quality, and adds well under a second to what YouTube
-  already adds.
-- **Frames are seconds earlier and sharper.** A frame reaches hg-server about 0.5–1 s after the
-  camera, at the original bitrate, so the agent (5.6) or the CS rep works from the best picture.
-- **Exact timestamps.** Every frame carries its position in the stream, so the replay link
-  (`&t=`) is exact instead of estimated.
-- **hg-studio gets a near-real-time preview** from the relay instead of sharing a browser tab.
-  **Capture** picks a frame from hg-server's ring buffer, and the rep can step back through the last
-  few seconds to find a sharp one.
-- **Ingest keys per show.** Stream setup in hg-studio shows the ingest URL and a one-time key for
-  that show. The relay asks hg-server to authorise each connection, and the YouTube stream key never
-  leaves the server.
-- **SRT preferred over RTMP** from location (markets, warehouses, mobile uplinks), because it
-  recovers lost packets instead of stalling. RTMP stays available for simple setups.
-- **Recording (optional):** the relay can also save the original stream to object storage, for
-  clips and for checking a disputed price later.
+**Inputs.**
 
-**Build vs buy.** hg-server stays the one place for business logic, but the video plumbing is a
-proven media server running beside it as its own container (for example MediaMTX, with ffmpeg doing
-the copy to YouTube and the frame decode). hg-server controls it: it starts and stops the YouTube
-push for a show, authorises ingest keys, reads frames and audio, and watches its health. Writing
-video handling into the Go process is possible but slower to get right, and a crash there would take
-the web shop down with the broadcast.
+| Input | How | Delay | Status |
+|---|---|---|---|
+| **YouTube** | yt-dlp resolves the live HLS playlist of the show's `youtube_video_id`; ffmpeg reads it from the live edge. When ffmpeg stops (the playlist URL expires after a few hours, or the network drops) hg-media resolves again and restarts; when YouTube says the video is no longer live, the stream ends. | 5–20 s behind the camera, recompressed by YouTube | Built 2026-11-19 |
+| **PRISM** | PRISM adds a custom RTMP destination next to YouTube: URL `rtmp://<server>:1935/live`, stream key made in 방송 준비 and shown that once (hg-media keeps only its hash; a lost key is replaced by a new one); the same for every show, so PRISM is set up once. ffmpeg listens for one sender, all the time. It logs a wrong key but accepts it, so hg-media reads ffmpeg's log first and drops a wrong sender before using any of its frames or video. | about 1–2 s, original quality | Built 2026-11-19 |
+| **PRISM + copy to YouTube** | PRISM sends only to hg-media. Whenever PRISM is connected with the right key, a separate ffmpeg copies the stream unchanged to YouTube with the channel's stream key, saved once in 방송 준비 (managers; shown afterwards only as its last four characters). It starts afresh on each PRISM connection, stops when PRISM leaves, restarts on its own when YouTube drops the connection, and never slows the frames. Without a saved key nothing goes to YouTube, and 방송 준비 and the console say so. YouTube setup, once: a reusable stream key with auto-start and auto-stop; PRISM sends H.264 and AAC with a keyframe every 2 s. | Viewers: about the same as PRISM straight to YouTube | Built 2026-11-19; automatic 2026-11-24 |
 
-**Failure and fallback.**
+**Rules.**
+
+- **One stream at a time.** Starting a stream for a show stops any other. Switching input restarts
+  the reader; the frames already in the buffer stay until they age out.
+- **hg-studio starts and stops it.** The console's switch calls `PUT /media-api/shows/{id}`
+  (`{source: "prism"}` or `{source: "youtube"}`); hg-studio's server checks the
+  staff session and the `cs` role with hg-server, reads the show (it must be live; YouTube also
+  needs its link) and calls hg-media. 방송 종료 stops it, but not PRISM's copy to YouTube, which
+  follows PRISM's connection: the broadcast on YouTube ends when PRISM stops. hg-media stops a
+  stream nobody has asked about for 10 minutes, unless frames are still arriving.
+- **The broadcaster only starts PRISM.** hg-media listens for PRISM from its start to its shutdown
+  (decided 2026-11-24, after a broadcaster's PRISM failed because nobody had picked PRISM in the
+  console and the show's key had changed). PRISM's frames go to the show that chose PRISM; the
+  console picks PRISM by itself when a live show has no input. Ending the show, or switching to
+  the YouTube pull, leaves PRISM connected. Waiting costs one sleeping ffmpeg (about 47 MB, no
+  CPU, no traffic).
+- **Stalls.** A YouTube pull with no frame for 30 s, or a PRISM connection with none for a minute,
+  is dropped and reconnected.
+- **Offsets.** For each frame hg-media reports the wall time it arrived and an estimate of its
+  position in the broadcast. YouTube pull: the playlist's `EXT-X-PROGRAM-DATE-TIME` gives the
+  delay to the live edge, and yt-dlp gives the broadcast's start. PRISM: seconds since the first
+  frame hg-media received for the show, which is when YouTube's broadcast began to within a few
+  seconds. hg-studio sends that position as
+  `offset_sec` with the capture, so the replay link lands within a few seconds.
+- **No secrets in the browser.** The browser only talks to hg-studio's `/media-api`; the token
+  between hg-studio and hg-media (`HG_MEDIA_TOKEN`) stays on the servers.
+
+**Failure.**
 
 | Failure | What happens | Mitigation |
 |---|---|---|
-| YouTube push drops | Ingest and frames continue; YouTube shows "stream offline" | The relay reconnects automatically; hg-studio shows a red banner; Telegram alert |
-| Relay or its machine goes down | The broadcast to YouTube stops | A saved OBS profile that streams straight to YouTube, one click to switch; listing falls back to manual capture. This is the cost of a single upload (D9). |
-| Upload from location is weak | Same as streaming straight to YouTube | SRT reduces stalls. Set the camera bitrate to what the uplink holds. |
+| hg-media down, or YouTube blocks the pull | No preview or Space capture; the broadcast is unaffected | Paste or upload a screenshot (manual source); list from the video after the stream (5.8) |
+| YouTube's stream ends or stalls | The reader retries every few seconds; the console shows 재연결 중 | Switch to PRISM |
+| A sender uses a wrong key | Dropped before any frame or video is used; logged | Make a new key in 방송 준비 and enter it in PRISM |
+| Copy to YouTube drops | Frames continue; the console shows YouTube 재연결 중 | ffmpeg restarts the copy (1 s, doubling to 15 s) |
+| hg-media or the server goes down | The YouTube broadcast stops | PRISM's second profile straight to YouTube, one switch away; then the YouTube pull for frames |
+| No YouTube stream key saved | PRISM's broadcast reaches staff but not YouTube; 방송 준비 warns, the console shows YouTube 송출 안 됨 | Save the key in 방송 준비 |
+| Network from location is weak | YouTube buffers; frames arrive late | Lower PRISM's bitrate |
 
-**Cost.** No re-encoding, so the relay needs little CPU. The server carries the stream twice (in and
-out): at 6 Mbps, about 8 GB each way for a 3-hour stream. Check the hosting provider's egress
-pricing (D7).
+**yt-dlp.** The same risks as the video source (5.8) apply: YouTube's terms, blocked server
+addresses, and format changes that need a yt-dlp update. hg-media pins yt-dlp's version in its
+image.
+
+**Security.** Plain RTMP sends the stream key unencrypted, and the key is the same for every show,
+so a leaked key works until a manager makes a new one in 방송 준비 (which drops a sender using the
+old one at once). The key is shown only when made; hg-media stores its SHA-256. A sender with the key can only put frames
+in front of staff and on the channel's YouTube. The YouTube stream key is kept as it is (hg-media must send it), in a file only hg-media reads; the API shows only its last four characters. RTMPS on 1935 would need a TLS certificate for hg-media.
+**MediaMTX** (a media server with per-stream passwords, RTMPS and SRT) can take over the listening
+later if several broadcasts must run at once.
+
+**History.** The 2026-11-07 prototype ran an SRT relay inside hg-server that copied an OBS stream to
+YouTube ([docs/prototype/relay.md](../prototype/relay.md)). Its frame buffer, MJPEG preview,
+capture flow and separate YouTube pusher carry over to hg-media.
 
 ### 5.6 Agent listing (optional, Phase 2)
 
 With frames arriving before YouTube, an agent can prepare listings while the host is still talking.
-The agent reads frames from whichever source the show has (5.8): the relay's ring buffer during an
-OBS stream, or the frames of the show's video afterwards. Without either (a show listed only by
+The agent reads frames from whichever source the show has (5.8): hg-media's ring buffer during the
+stream (5.5), or the frames of the show's video afterwards. Without either (a show listed only by
 hand), the agent has nothing to watch.
 **The agent never creates a product.** It creates a **listing proposal**, a record only staff can see
 in hg-studio. A product exists only after a CS rep presses Publish (D10).
@@ -534,7 +568,7 @@ detected ──▶ drafting ──▶ ready ──┬──▶ published   (CS r
 
 | Field | Meaning |
 |---|---|
-| `evidence` | Why the agent proposed what it did: full-resolution frames from the relay buffer (stored as captures), the crop for the product photo, and the transcript excerpt with its stream times. |
+| `evidence` | Why the agent proposed what it did: full-resolution frames from hg-media's buffer (stored as captures), the crop for the product photo, and the transcript excerpt with its stream times. |
 | `kind` | `new` (create a product), `existing_product` (a catalog product matched; Publish adds it to the stream without creating a product, and the price can still be changed), or `already_in_show` (this stream already has it as an item). |
 | `match` | For `existing_product` / `already_in_show`: the product and show item, with the match score. |
 | `fields.*.confidence` | `high`, `medium`, `low` or `none`. hg-studio highlights `low` and `medium`; `none` leaves the field empty and the rep must fill it in. |
@@ -611,9 +645,9 @@ once, or another team owns it.
 
 | Stays in **hg-server** | Runs in **hg-agent** |
 |---|---|
-| Frame ring buffer and video frames (manual capture needs them) | Sampling frames and skipping near-duplicates |
+| Video frames (manual capture needs them; the live frame buffer is in hg-media) | Sampling frames and skipping near-duplicates |
 | `listing_proposals` table and its states | Watcher and drafting model calls, retries, cost tracking |
-| Duplicate checks against open proposals and live items | Speech-to-text from the relay's audio or the video's sound, transcript windows |
+| Duplicate checks against open proposals and live items | Speech-to-text from hg-media's audio or the video's sound, transcript windows |
 | Publish (quick-listing transaction), dismiss, expiry | Image embeddings for matching |
 | Nearest-product search over stored embeddings (pgvector) | Model, prompt and threshold configuration |
 | Studio SSE events, permissions, accuracy reports | Per-stream cost cap |
@@ -668,7 +702,7 @@ request as it would a user's):
   (archived, so the order keeps its product and photo). The answer counts deleted, archived and kept
   products.
 
-### 5.8 Listing sources: manual, OBS stream, video (D11)
+### 5.8 Listing sources: manual, live stream, video (D11)
 
 hg-server keeps the product list and the numbered items, and does not care where a frame came
 from: every source ends in the same quick-listing transaction (5.2). hg-studio, and later hg-agent,
@@ -677,7 +711,7 @@ choose the source.
 | Source | Frames from | When | Replay time | Status |
 |---|---|---|---|---|
 | **Manual** | A screenshot or photo staff paste or upload; or a product made on the 상품 screen without a show | During the stream and after it | During: time since `started_at` minus `HG_STREAM_DELAY` (estimate). After: the second the YouTube player in Studio is paused at (exact) | Built |
-| **OBS stream** | The relay's ring buffer (5.5) | While live | The frame's time in the stream (exact) | Built (prototype) |
+| **Live stream** | hg-media's ring buffer (5.5): PRISM over RTMP, or the YouTube pull | While live | YouTube pull: from the playlist's dates. PRISM: seconds since the first frame. Both within a few seconds | Built |
 | **Video** | The show's recording: downloaded with yt-dlp from its YouTube link, or the MP4 uploaded from YouTube Studio | After the stream | The frame's time in the video (exact) | Built |
 
 **Listing after the stream (built 2026-11-08).** An ended show accepts captures and quick listing
@@ -818,7 +852,9 @@ Rules:
 Internet ── TLS proxy (Caddy: automatic HTTPS) ──┬── storefront   hglobal domain
                                                  ├── hg-studio    studio. subdomain
                                                  └── hg-server    /hooks only
-OBS ── SRT ──▶ media-relay ──▶ YouTube   (optional, D9; otherwise straight to YouTube)
+PRISM Live Studio ──▶ YouTube, and ── RTMP :1935 ──▶ hg-media   (or only to hg-media, which copies to YouTube;
+                                                                  or hg-media pulls YouTube's HLS)
+hg-studio ──▶ hg-media (internal, /v1/streams)
 hg-server ──▶ PostgreSQL 18, files on local disk (/data)
 nightly: pg_dump + files ──▶ off-machine backup
 ```
@@ -828,8 +864,8 @@ What we need to know about the server before the first deployment:
 | Item | Why |
 |---|---|
 | OS, CPU, RAM, free disk | Sizing; PostgreSQL 18 and the photo and video files live on it |
-| Public IPv4, open ports (80, 443, and the SRT/RTMP port) | TLS certificates and the broadcaster's upload |
-| Upload bandwidth | With the relay, the server sends the stream to YouTube: about 6 Mbps per stream, ~8 GB for 3 hours |
+| Public IPv4, open ports (80, 443, and TCP 1935 for PRISM's RTMP) | TLS certificates and the broadcaster's upload |
+| Bandwidth | hg-media receives the stream (from PRISM or YouTube): about 4–6 Mbps, ~8 GB for 3 hours. The copy to YouTube sends the same again upward whenever PRISM is connected. |
 | Domain name | Storefront, studio subdomain, ingest address |
 | Docker available, who has admin access | Deployment by Docker Compose |
 | Where backups can go (another machine or cloud storage) | Every copy of the data must not live on one disk |
@@ -841,7 +877,8 @@ below are relative to those prefixes. The full contract lives in `api/openapi.ya
 
 | Area | storefront → `/api` | hg-studio → `/studio-api` |
 |---|---|---|
-| Live | `GET /shows/current`, `GET /shows/{id}`, `GET /shows/{id}/events` (SSE), `GET /shows/{id}/recap`, `GET /shows` (ended) | `GET/POST /shows`, `GET/PATCH/DELETE /shows/{id}` (delete: `?products=keep\|delete`), `POST /shows/{id}/start`, `/end`, `GET /shows/{id}/events` (SSE), `GET /shows/{id}/sales`; relay: `GET /shows/{id}/ingest`, `POST /shows/{id}/ingest/rotate`, `GET /shows/{id}/relay`, `/preview` (MJPEG), `/frames`, `/frames/{seq}`, `POST /shows/{id}/captures/relay`; `POST /shows/{id}/captures` (upload; `?offset_sec=` after the show), `POST /shows/{id}/items/quick` (live or ended) (optional `proposal_id`, Phase 2), `POST /items/{id}/pin`, `/unpin`, `/sold-out`, `PATCH /items/{id}`; video (5.8): `GET/POST/DELETE /shows/{id}/video`, `POST /shows/{id}/video/upload`, `GET /shows/{id}/video/frames/{sec}`, `POST /shows/{id}/captures/video`; planned: `GET /shows/{id}/proposals`, `POST /proposals/{id}/dismiss`, `/retry` (Phase 2) |
+| Live | `GET /shows/current`, `GET /shows/{id}`, `GET /shows/{id}/events` (SSE), `GET /shows/{id}/recap`, `GET /shows` (ended) | `GET/POST /shows`, `GET/PATCH/DELETE /shows/{id}` (delete: `?products=keep\|delete`), `POST /shows/{id}/start`, `/end`, `GET /shows/{id}/events` (SSE), `GET /shows/{id}/sales`; relay (until PRISM's input moves to hg-media, 5.5): `GET /shows/{id}/ingest`, `POST /shows/{id}/ingest/rotate`, `GET /shows/{id}/relay`, `/preview` (MJPEG), `/frames`, `/frames/{seq}`, `POST /shows/{id}/captures/relay`; `POST /shows/{id}/captures` (upload; `?offset_sec=` after the show), `POST /shows/{id}/items/quick` (live or ended) (optional `proposal_id`, Phase 2), `POST /items/{id}/pin`, `/unpin`, `/sold-out`, `PATCH /items/{id}`; video (5.8): `GET/POST/DELETE /shows/{id}/video`, `POST /shows/{id}/video/upload`, `GET /shows/{id}/video/frames/{sec}`, `POST /shows/{id}/captures/video`; planned: `GET /shows/{id}/proposals`, `POST /proposals/{id}/dismiss`, `/retry` (Phase 2) |
+| hg-media (internal, 5.5) | — | Called by hg-studio's server with `Authorization: Bearer HG_MEDIA_TOKEN`: `GET/PUT/DELETE /v1/streams/{show}` (status; start or switch input `{source: youtube, youtube_video_id}` or `{source: prism}`; stop), `GET /v1/ingest` (PRISM's RTMP URL, whether a key exists, whether PRISM is connected), `POST /v1/ingest/key` (a new key, shown once), `GET/PUT/DELETE /v1/youtube-key` (the channel's YouTube stream key; only its last four characters are returned), `GET /v1/streams/{show}/preview` (MJPEG), `/frames?limit=`, `/frames/{seq}` (JPEG). hg-studio exposes the same under `/media-api/shows/{id}/…` to the browser. |
 | Catalog | `GET /products`, `GET /products/{id}` (incl. broadcasts and inspection media) | `GET/POST /products` (`?incomplete=true` for the completion list), `PATCH /products/{id}`, variants, stock, media upload, `GET /catalog/suggestions` |
 | Checkout | `GET/PUT /cart`, `POST /checkout` (Buy now / from cart, takes holds), `POST /checkout/{id}/pay` | — |
 | Orders | `GET /orders`, `GET /orders/{id}`, `POST /orders/{id}/cancel` | `GET /orders`, `POST /orders/{id}/inspection`, `/customs-check`, `/ship`, `/deliver`, `/refund`, `GET /orders/events` (SSE) |
@@ -899,8 +936,9 @@ involved:
    hg-server; `api/openapi.yaml` v0 and generated clients; migrations; staff sign-in in hg-studio.
 2. **Catalog:** products, options, variants, stock and media in hg-server; product editing in
    hg-studio; product page in storefront.
-3. **Broadcast relay (optional, D9):** ingest keys, copy to YouTube, frame ring buffer and
-   preview, with a test stream from OBS; the YouTube push status in hg-studio.
+3. **Live stream (D9, D12):** built first as an SRT relay inside hg-server (2026-11-07); from
+   2026-11-19 in hg-media: YouTube pull, PRISM's RTMP input with the copy to YouTube; next, the relay
+   leaves hg-server.
 4. **Live listing:** shows, captures and quick listing in hg-server; stream setup
    and the live console in hg-studio.
 5. **Live feed:** events, SSE hub, in-memory show snapshot and stock push in hg-server; the live page
