@@ -2,7 +2,7 @@
   "name": "storefront",
   "private": true,
   "version": "0.1.0",
-  "description": "H-Global storefront: the customer website (live page, products, checkout, orders). Server-rendered.",
+  "description": "H-Global storefront: the customer website (products, checkout, orders). Server-rendered.",
   "type": "module",
   "scripts": {
     "dev": "react-router dev",

@@ -69,7 +69,10 @@ hg-server gained order search, order counts per status and sales per stream (5.7
 server-rendered with React Router: home (live banner, optional next-stream card), live page with
 live updates and the product sheet, recap, product page with share tags, email sign-in, checkout
 with the hold timer, postcode search and customs code, a test payment page for the fake provider,
-payment result and virtual account, my orders and order detail. Tested end to end in a browser from
+payment result and virtual account, my orders and order detail. **Changed 2026-11-24: the
+storefront shows products only.** The live page, recap, live banner, next-stream card, past streams
+and the product page's "shown in" stream links were removed; home is the list of products on sale.
+Viewers watch on YouTube. Tested end to end in a browser from
 listing on air to receipt. hg-server gained `GET /api/orders/{id}/payment` (the virtual account
 again).
 
@@ -104,7 +107,7 @@ H-Global is three programs:
 | Program | What it is | Who uses it |
 |---|---|---|
 | **hg-server** | The Go monolith: all business rules, one PostgreSQL database, one object-storage bucket, background jobs. The only program that touches the database. | storefront and hg-studio, through its HTTP API |
-| **storefront** | The customer website: home, live page, product page, cart, checkout, account, 1:1 chat. Mobile first. | Viewers and buyers |
+| **storefront** | The customer website: home (products on sale), product page, cart, checkout, account, 1:1 chat. Products only, no broadcast pages (2026-11-24). Mobile first. | Buyers |
 | **hg-studio** | The staff web app, shown to users as **H-Global Studio**: stream setup, live console, quick listing, orders, chat inbox. Desktop only. | Host, CS reps, managers |
 
 hg-server also runs its background jobs (hold expiry, unpaid-order cancel, auto-hide after a stream,
@@ -259,7 +262,7 @@ route even by mistake:
   first-party and HttpOnly, and no cross-origin (CORS) setup is needed.
 - **SSE goes through the same proxy.** The app's proxy must pass `text/event-stream` through without
   buffering.
-- **storefront renders on the server** for the home, live, product and recap pages, calling
+- **storefront renders on the server** for the home and product pages, calling
   hg-server from its own server, so shared links carry Open Graph tags (title, price, photo).
 - **hg-studio** is a single-page app served as static files by a small server that also does the
   proxying. It does not capture the YouTube tab itself: frames come from hg-media (5.5) through

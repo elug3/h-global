@@ -3,7 +3,7 @@ import { useNavigate } from "react-router";
 import { ApiError, api, call, errorText, type Product, type Variant } from "../api/client";
 import { t } from "../i18n/ko";
 import { won } from "../lib/format";
-import { ErrorBanner, NumberBadge, Stepper, Swatch } from "./ui";
+import { ErrorBanner, Stepper, Swatch } from "./ui";
 
 /** Selected value per option; the variant is the one that has all of them. */
 function findVariant(p: Product, sel: Record<string, string>): Variant | undefined {
@@ -39,16 +39,12 @@ function initialSelection(p: Product, variantId?: string): Record<string, string
  */
 export function BuyPanel({
   product: p,
-  number,
   initialVariant,
   initialQty = 1,
-  header = false,
 }: {
   product: Product;
-  number?: number;
   initialVariant?: string;
   initialQty?: number;
-  header?: boolean;
 }) {
   const navigate = useNavigate();
   const [sel, setSel] = useState(() => initialSelection(p, initialVariant));
@@ -57,13 +53,6 @@ export function BuyPanel({
   const [error, setError] = useState<string>();
   const variant = useMemo(() => findVariant(p, sel), [p, sel]);
   const price = variant?.price_won ?? p.price_won;
-  // Left in stock: for the chosen variant, else over all variants (null = no count).
-  const counted = p.variants.filter((v) => v.buyable);
-  const left = variant
-    ? variant.available_qty
-    : counted.length > 0 && counted.every((v) => v.available_qty != null)
-      ? counted.reduce((n, v) => n + (v.available_qty ?? 0), 0)
-      : null;
   const missing = p.options.find((o) => !sel[o.id]);
 
   function choose(optionId: string, valueId: string) {
@@ -94,15 +83,6 @@ export function BuyPanel({
 
   return (
     <div className="buy">
-      {header && (
-        <div className="buy-head">
-          {number !== undefined && <NumberBadge n={number} size="s" />}
-          <div className="buy-title">{p.title}</div>
-          <div className="buy-price">{won(price)}</div>
-          {left !== null && left > 0 && left <= 5 && <span className="stock">{t.product.left(left)}</span>}
-          {p.sold_out && <span className="stock out">{t.product.soldOut}</span>}
-        </div>
-      )}
       {p.options.map((o) => {
         const chosen = o.values.find((v) => v.id === sel[o.id]);
         const colors = o.values.some((v) => v.hex1);

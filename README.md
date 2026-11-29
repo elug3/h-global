@@ -9,7 +9,7 @@ the stream.
 | Program | What it is | Status |
 |---|---|---|
 | [`hg-server/`](hg-server/README.md) | Go monolith: all business rules, PostgreSQL 18, background jobs | Phase 1 core built |
-| [`storefront/`](storefront/README.md) | Customer website (Korean, mobile first, server-rendered) | Home, live page, product page, sign-in, checkout, orders built |
+| [`storefront/`](storefront/README.md) | Customer website (Korean, mobile first, server-rendered) | Home (products), product page, sign-in, checkout, orders built; no broadcast pages (2026-11-24) |
 | [`hg-media/`](hg-media/README.md) | Go service for the live stream: receives PRISM over RTMP (always copying it on to YouTube) or pulls the show's YouTube live, and keeps recent frames for the console | PRISM RTMP, copy to YouTube and YouTube pull built |
 | [`hg-studio/`](hg-studio/README.md) | Staff web app, shown as **H-Global Studio** (Korean) | Stream setup, live console, orders, products, after-stream screen (with listing after the stream and stream deletion) and staff built |
 

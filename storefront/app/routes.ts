@@ -4,7 +4,6 @@ export default [
   // Pages with the site header.
   layout("routes/layout.tsx", [
     index("routes/home.tsx"),
-    route("shows/:id", "routes/show.tsx"),
     route("products/:id", "routes/product.tsx"),
     route("orders", "routes/orders.tsx"),
     route("orders/:id", "routes/order.tsx"),

@@ -1,19 +1,14 @@
 import { useLoaderData, useSearchParams } from "react-router";
 import { load, originOf, serverApi } from "../api/client";
 import { BuyPanel } from "../components/BuyPanel";
-import { Icon, LivePill, NumberBadge } from "../components/ui";
+import { Icon } from "../components/ui";
 import { t } from "../i18n/ko";
-import { dateTime, offset, won } from "../lib/format";
+import { won } from "../lib/format";
 import type { Route } from "./+types/product";
 
 export async function loader({ request, params }: Route.LoaderArgs) {
-  const api = serverApi(request);
-  const id = params.id;
-  const [product, broadcasts] = await Promise.all([
-    load(request, api.GET("/api/products/{id}", { params: { path: { id } } })),
-    api.GET("/api/products/{id}/broadcasts", { params: { path: { id } } }).then((r) => r.data?.items ?? []),
-  ]);
-  return { product, broadcasts, origin: originOf(request) };
+  const product = await load(request, serverApi(request).GET("/api/products/{id}", { params: { path: { id: params.id } } }));
+  return { product, origin: originOf(request) };
 }
 
 /** Title, price and photo for links shared on KakaoTalk (the reason for server rendering). */
@@ -33,9 +28,8 @@ export function meta({ loaderData: data }: Route.MetaArgs) {
 
 /** Product page (board 4). */
 export default function ProductPage() {
-  const { product: p, broadcasts } = useLoaderData<typeof loader>();
+  const { product: p } = useLoaderData<typeof loader>();
   const [params] = useSearchParams();
-  const latest = broadcasts[0];
   const specs = Object.entries(p.specs);
   return (
     <main className="page product-page">
@@ -51,34 +45,9 @@ export default function ProductPage() {
           {p.photos.length > 1 && <span className="galc">{t.product.photoCount(1, p.photos.length)}</span>}
         </div>
         <div className="pdp-info">
-          {latest && (
-            <div className="tagrow">
-              <LivePill size="xs" label={t.product.liveItem} />
-              <NumberBadge n={latest.number} size="s" />
-            </div>
-          )}
           <h1 className="ptitle">{p.title}</h1>
           <div className="pprice">{won(p.price_won)}</div>
           <BuyPanel product={p} initialVariant={params.get("buy") ?? undefined} initialQty={Number(params.get("qty")) || 1} />
-          {broadcasts.map((b) => (
-            <a key={b.show_id} className="bcard" href={b.replay_url || undefined} target="_blank" rel="noreferrer">
-              <span className="bthumb">
-                <Icon name="play" size={16} filled />
-              </span>
-              <span className="bct">
-                <b>{t.product.shownIn(dateTime(b.shown_at))}</b>
-                <span className="muted small">
-                  {b.show_title} · No.{b.number}
-                </span>
-                {b.replay_url && (
-                  <span className="bcl">
-                    {t.product.sceneShort}
-                    {b.broadcast_offset_sec != null && ` (${offset(b.broadcast_offset_sec)})`} <Icon name="chev" size={14} />
-                  </span>
-                )}
-              </span>
-            </a>
-          ))}
           {(specs.length > 0 || p.description) && (
             <section>
               <h2 className="secttl">{t.product.detailsTitle}</h2>

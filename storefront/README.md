@@ -1,8 +1,8 @@
 # storefront
 
-The H-Global customer website: watch the YouTube stream, buy what the host shows, follow the order
-to the door. Korean, mobile first (the live page has a desktop layout too). Server-rendered, so
-product and stream links shared on KakaoTalk show a title, price and photo.
+The H-Global customer website: browse the products on sale, buy, follow the order to the door.
+Products only: there are no broadcast pages (viewers watch on YouTube; removed 2026-11-24). Korean,
+mobile first. Server-rendered, so product links shared on KakaoTalk show a title, price and photo.
 
 It talks only to hg-server's `/api`, typed from [`../api/openapi.yaml`](../api/openapi.yaml).
 Screens follow the Figma draft (boards 1–6 and 10–15).
@@ -11,10 +11,8 @@ Screens follow the Figma draft (boards 1–6 and 10–15).
 
 | Screen | Route | What it does |
 |---|---|---|
-| 홈 | `/` | During a stream: the LIVE banner and "보면서 쇼핑하기". Otherwise the next-stream card, **only** if staff turned on "방송 예정으로 공개" in Studio (board 15); then past streams and products still on sale. |
-| 라이브 페이지 / 다시 보기 | `/shows/:id` | YouTube player on top (left on desktop), "오늘 착용/소지", every item with its No. badge. Items listed on air appear **without reloading** (Server-Sent Events) with a "No.N 방금 등록" notice; sold-out items stay in place. After the stream it is the recap: same numbers, "이 장면 보기" jumps the player to the moment, and the date sales end. |
-| 상품 시트 | on the live page | Tapping a card opens a sheet over the stream: photo, price, colors (two-tone swatches), sizes, quantity, stock left, 바로 구매, the moment in the stream, 상세 정보. |
-| 상품 페이지 | `/products/:id` | Photos, options, the streams it was shown in (replay link to the second), details and specs, inspection photos and video. Share tags (`og:*`) are in the server HTML. |
+| 홈 | `/` | The products on sale (지금 살 수 있는 상품), two a row on phones and four on desktop. |
+| 상품 페이지 | `/products/:id` | Photos, price, options (two-tone color swatches, sizes), quantity, 바로 구매, details and specs, inspection photos and video. Share tags (`og:*`) are in the server HTML. |
 | 로그인 / 회원가입 | `/login`, `/signup` | Email (D3). Buy now while signed out goes to sign-up showing the product, then back to it with the same choice. Kakao is shown as "곧 지원". |
 | 주문/결제 | `/checkout/:id` | The 10-minute hold countdown, items, address with Kakao (Daum) postcode search, 개인통관고유부호 checked as you type (P + 12 digits), card or virtual account. The address is remembered on the device for the next order. |
 | 테스트 결제 | `/pay/:paymentId` | Stands in for the card page while hg-server runs the **fake** provider (D2). With a real provider, checkout sends the buyer to the provider's page instead. |
@@ -22,7 +20,7 @@ Screens follow the Figma draft (boards 1–6 and 10–15).
 | 내 주문 | `/orders` | Orders with status, tabs (전체 / 진행 중 / 완료), "검수 완료" notice, 입금 계좌 보기 and 주문 취소 while unpaid, 수령 확인 when delivered. |
 | 주문 상세 | `/orders/:id` | Progress (결제 → 검수 → 통관 확인 → 배송 → 도착), inspection photos/video once inspection is done, tracking number, customs code (editable until staff check it), address, amounts, cancel (until inspection starts), receipt. |
 
-Not yet: cart (hg-server has none; Buy now covers live buying), reviews, wishlist, 1:1 chat,
+Not yet: cart (hg-server has none; Buy now covers it), reviews, wishlist, 1:1 chat,
 stream reminders, category filters, saved addresses on the account (kept on the device for now).
 
 ## Run it
@@ -55,8 +53,6 @@ it directly with the visitor's cookie; the browser calls `/api` on the site's ow
   (`serverApi`), so signed-in pages render on the server too; 401 redirects to sign-in and back.
   Changes (sign-in, Buy now, paying, cancel) are made from the browser to `/api` on the same origin,
   so hg-server's HttpOnly session cookie is set and sent by the browser itself.
-- **Live updates:** `EventSource` on `/api/shows/{id}/events` from the snapshot's `last_event_id`;
-  every item event carries the full item, so nothing is refetched.
 - **Text:** every Korean string is in `app/i18n/ko.ts`. Times are shown in Korea time.
 - **Styles:** `app/styles.css`, tokens from the Figma components board (red is only for LIVE).
 

@@ -29,26 +29,6 @@ export function Icon({ name, size = 22, filled = false, stroke = 1.8 }: { name: 
   );
 }
 
-/** The red LIVE label. Red is used for the live state and nothing else. */
-export function LivePill({ size = "m", label = "LIVE" }: { size?: "xs" | "s" | "m"; label?: string }) {
-  return (
-    <span className={`live live-${size}`}>
-      <i />
-      {label}
-    </span>
-  );
-}
-
-/** "No.4" badge. Numbers never change once listed. */
-export function NumberBadge({ n, size = "m" }: { n: number; size?: "xs" | "s" | "m" }) {
-  return (
-    <span className={`num num-${size}`}>
-      <small>No.</small>
-      {n}
-    </span>
-  );
-}
-
 /** Round color swatch; two hex values make it two-tone. */
 export function Swatch({ hex1, hex2, size = 14 }: { hex1?: string | null; hex2?: string | null; size?: number }) {
   if (!hex1) return null;
