@@ -33,7 +33,7 @@ function initialSelection(p: Product, variantId?: string): Record<string, string
 }
 
 /**
- * Options, quantity and Buy now (boards 3 and 4). Buy now holds the stock
+ * Options, quantity, units left and Buy now (boards C and D). Buy now holds the stock
  * for 10 minutes and opens checkout; signed-out visitors sign in first and
  * come back to this product with the same choice.
  */
@@ -54,6 +54,8 @@ export function BuyPanel({
   const variant = useMemo(() => findVariant(p, sel), [p, sel]);
   const price = variant?.price_won ?? p.price_won;
   const missing = p.options.find((o) => !sel[o.id]);
+  // Units left of the chosen variant (counted stock only).
+  const left = variant?.buyable ? (variant.available_qty ?? null) : null;
 
   function choose(optionId: string, valueId: string) {
     setSel({ ...sel, [optionId]: valueId });
@@ -132,10 +134,14 @@ export function BuyPanel({
         <div className="ol">{t.product.qty}</div>
         <Stepper label={t.product.qty} value={qty} min={1} max={Math.max(1, Math.min(99, (variant ? variant.available_qty : null) ?? 99))} onChange={setQty} />
       </div>
+      {p.buyable && <p className="stocknote">{left != null ? t.product.left(left, p.options.length > 0 ? variant?.label : undefined) : t.product.holdNote}</p>}
       <ErrorBanner text={error} />
-      <button type="button" className="btn btn-pri full" disabled={busy || !p.buyable} onClick={() => void buy()}>
-        {busy ? t.product.buying : p.buyable ? `${t.product.buyNow} · ${won(price * qty)}` : t.product.soldOut}
-      </button>
+      {/* On phones this bar is fixed to the bottom of the screen (board D). */}
+      <div className="buybar">
+        <button type="button" className="btn btn-pri full" disabled={busy || !p.buyable} onClick={() => void buy()}>
+          {busy ? t.product.buying : p.buyable ? `${t.product.buyNow} · ${won(price * qty)}` : t.product.soldOut}
+        </button>
+      </div>
     </div>
   );
 }

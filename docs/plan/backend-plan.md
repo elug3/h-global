@@ -72,7 +72,11 @@ with the hold timer, postcode search and customs code, a test payment page for t
 payment result and virtual account, my orders and order detail. **Changed 2026-11-24: the
 storefront shows products only.** The live page, recap, live banner, next-stream card, past streams
 and the product page's "shown in" stream links were removed; home is the list of products on sale.
-Viewers watch on YouTube. Tested end to end in a browser from
+Viewers watch on YouTube. **Redesign 2026-11-29 (Figma boards A–J):** the 라이브 tab (`/`) has
+banners (the red LIVE banner with the item on air and Buy now) and the stream's items;
+전체 상품 (`/products`) has search, price and listing-date filters and sort, which `GET /api/products`
+now takes (`min_price`, `max_price`, `from`, `to`, `in_stock`, `sort`, and `total` in the answer;
+products carry `created_at`); 마이 (`/my`) shows my info and orders. No cart. Tested end to end in a browser from
 listing on air to receipt. hg-server gained `GET /api/orders/{id}/payment` (the virtual account
 again).
 
@@ -107,7 +111,7 @@ H-Global is three programs:
 | Program | What it is | Who uses it |
 |---|---|---|
 | **hg-server** | The Go monolith: all business rules, one PostgreSQL database, one object-storage bucket, background jobs. The only program that touches the database. | storefront and hg-studio, through its HTTP API |
-| **storefront** | The customer website: home (products on sale), product page, cart, checkout, account, 1:1 chat. Products only, no broadcast pages (2026-11-24). Mobile first. | Buyers |
+| **storefront** | The customer website: 라이브 (banners and the stream's items), 전체 상품 (search and filters), product page, checkout, 마이, 1:1 chat. No broadcast pages; viewers watch on YouTube. Mobile first. | Buyers |
 | **hg-studio** | The staff web app, shown to users as **H-Global Studio**: stream setup, live console, quick listing, orders, chat inbox. Desktop only. | Host, CS reps, managers |
 
 hg-server also runs its background jobs (hold expiry, unpaid-order cancel, auto-hide after a stream,
@@ -262,7 +266,7 @@ route even by mistake:
   first-party and HttpOnly, and no cross-origin (CORS) setup is needed.
 - **SSE goes through the same proxy.** The app's proxy must pass `text/event-stream` through without
   buffering.
-- **storefront renders on the server** for the home and product pages, calling
+- **storefront renders on the server** for the 라이브, 전체 상품 and product pages, calling
   hg-server from its own server, so shared links carry Open Graph tags (title, price, photo).
 - **hg-studio** is a single-page app served as static files by a small server that also does the
   proxying. It does not capture the YouTube tab itself: frames come from hg-media (5.5) through

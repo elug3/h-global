@@ -17,6 +17,15 @@ const paths = {
   star: "m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z",
   link: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
   receipt: "M6 3h12v18l-3-2-3 2-3-2-3 2V3ZM9 8h6M9 12h6",
+  chevDown: "m6 9 6 6 6-6",
+  arrow: "M5 12h14M13 6l6 6-6 6",
+  grid: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
+  live: "M3 6h18v13H3zM10 9.5v6l5-3z",
+  shield: "M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6zM8.5 12l2.5 2.5 4.5-4.5",
+  truck: "M3 6h11v10H3zM14 9h4l3 3v4h-7M7 19.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM17 19.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z",
+  globe: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3Z",
+  camera: "M4 8h3l2-3h6l2 3h3v11H4zM12 17a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z",
+  sliders: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4",
 } as const;
 export type IconName = keyof typeof paths;
 
@@ -48,6 +57,16 @@ export function Stepper({ value, onChange, min = 1, max = 99, label }: { value: 
       </button>
     </div>
   );
+}
+
+/** Product badge (components board): 신상, 품절 임박, 품절, 검수 완료. */
+export function Badge({ kind, children }: { kind: "new" | "low" | "sold" | "inspected" | "number"; children: ReactNode }) {
+  return <span className={`badge b-${kind}`}>{children}</span>;
+}
+
+/** The red "on air" dot; red is used only for LIVE. */
+export function LiveDot() {
+  return <i className="livedot" aria-hidden="true" />;
 }
 
 export function ErrorBanner({ text }: { text?: string }) {

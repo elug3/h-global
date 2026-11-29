@@ -2,7 +2,8 @@ import { Link } from "react-router";
 import type { Product } from "../api/client";
 import { t } from "../i18n/ko";
 import { won } from "../lib/format";
-import { Photo, Swatch } from "./ui";
+import { badgeOf } from "../lib/product";
+import { Badge, Photo, Swatch } from "./ui";
 
 /** Color swatches of a product's first option that has colors. */
 export function ProductSwatches({ product, size = 12 }: { product: Product; size?: number }) {
@@ -17,22 +18,31 @@ export function ProductSwatches({ product, size = 12 }: { product: Product; size
   );
 }
 
-/** A product card for the home list. */
-export function ProductCard({ product }: { product: Product }) {
+const badgeText = { sold: t.product.soldOut, low: t.product.lowStock, new: t.product.newBadge };
+
+/**
+ * A product card (components board): photo with a badge, name, price,
+ * swatches and the shipping line. `number` is the item's No. in the stream.
+ * `now` comes from the loader, so the server and the browser agree on 신상.
+ */
+export function ProductCard({ product, number, now }: { product: Product; number?: number; now: number }) {
+  const badge = badgeOf(product, now);
   return (
-    <Link className={"card" + (product.sold_out ? " sold" : "")} to={`/products/${product.id}`}>
+    <Link className={"card" + (product.sold_out ? " sold" : "")} to={`/products/${product.id}`} data-testid="product-card">
       <span className="card-img">
         <Photo src={product.photos[0]} size="100%" radius={12} alt={product.title} />
-        {product.sold_out && (
-          <span className="soldov">
-            <span>{t.product.soldOut}</span>
-          </span>
-        )}
+        <span className="card-badges">
+          {number != null && <Badge kind="number">{t.product.number(number)}</Badge>}
+          {badge && <Badge kind={badge}>{badgeText[badge]}</Badge>}
+        </span>
       </span>
-      <span className="cname">{product.title}</span>
-      <span className="crow">
-        <span className="price">{won(product.price_won)}</span>
-        <ProductSwatches product={product} />
+      <span className="card-info">
+        <span className="cname">{product.title}</span>
+        <span className="crow">
+          <span className="price">{won(product.price_won)}</span>
+          <ProductSwatches product={product} />
+        </span>
+        <span className="cmeta">{t.product.meta}</span>
       </span>
     </Link>
   );
