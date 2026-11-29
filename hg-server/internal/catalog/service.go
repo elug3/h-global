@@ -113,6 +113,11 @@ func (s *Service) List(ctx context.Context, f Filter) ([]Product, error) {
 	return s.Store.load(ctx, idList, s.MediaURL)
 }
 
+// Count returns how many products match f, ignoring its limit and offset.
+func (s *Service) Count(ctx context.Context, f Filter) (int, error) {
+	return s.Store.count(ctx, f)
+}
+
 // ProductPatch changes product fields; nil fields are kept.
 type ProductPatch struct {
 	Title       *string            `json:"title"`

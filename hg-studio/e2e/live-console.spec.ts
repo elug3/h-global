@@ -46,7 +46,10 @@ test("stream setup to quick listing in the live console", async ({ page }) => {
   // Nothing is prepared in advance: products are listed on air from No.1.
   await expect(page.getByTestId("on-air-listing")).toContainText("미리 준비하는 상품은 없습니다");
 
-  const ingest = (await page.getByTestId("ingest-url").textContent()) ?? "";
+  // The SRT relay is no longer shown in 방송 준비 (PRISM sends to hg-media); its URL comes from the API.
+  const showId = page.url().split("/shows/")[1].split("/")[0];
+  const res = await page.request.get(`/studio-api/shows/${showId}/ingest`);
+  const ingest = ((await res.json()) as { url: string }).url;
   expect(ingest).toMatch(/^srt:\/\/127\.0\.0\.1:19010\?passphrase=[A-Z2-7]{32}&latency=300000$/);
   await shot(page, "1-stream-setup");
 

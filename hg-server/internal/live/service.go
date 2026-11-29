@@ -420,12 +420,15 @@ func (s *Service) SaveCapture(ctx context.Context, showID, staffID uuid.UUID, da
 	if err != nil {
 		return Capture{}, err
 	}
-	offset := s.offset(sh, s.now())
-	if sh.Status == ShowEnded {
-		if offsetSec != nil && *offsetSec < 0 {
-			return Capture{}, apperr.Invalid("invalid_offset", "offset_sec is 0 or more")
-		}
-		offset = offsetSec
+	// A given offset wins: the Studio player's time after the show, or the
+	// place hg-media worked out for a frame of the live stream (plan 5.5).
+	// Without one, a live show's capture is placed by the clock.
+	if offsetSec != nil && *offsetSec < 0 {
+		return Capture{}, apperr.Invalid("invalid_offset", "offset_sec is 0 or more")
+	}
+	offset := offsetSec
+	if offset == nil && sh.Status != ShowEnded {
+		offset = s.offset(sh, s.now())
 	}
 	f, err := upload.StoreOriginalImage(ctx, s.Storage, storage.CapturePrefix, data)
 	if err != nil {

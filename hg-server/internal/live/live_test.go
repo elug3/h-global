@@ -147,6 +147,10 @@ func TestQuickListPublishesInOneTransaction(t *testing.T) {
 	if c.BroadcastOffsetSec == nil || *c.BroadcastOffsetSec != 32 {
 		t.Fatalf("offset = %v, want 42s - 10s delay", c.BroadcastOffsetSec)
 	}
+	given := 7
+	if g, err := f.live.SaveCapture(ctx, sh.ID, f.staff, pngBytes(t, 40, 30), &given); err != nil || g.BroadcastOffsetSec == nil || *g.BroadcastOffsetSec != 7 {
+		t.Fatalf("given offset while live: %v, %v", g.BroadcastOffsetSec, err)
+	}
 	price := int64(149_000)
 	in := live.QuickListInput{
 		CaptureID: &c.ID, Crop: &imageutil.Rect{X: 40, Y: 20, W: 160, H: 140}, PriceWon: &price,

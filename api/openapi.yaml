@@ -595,8 +595,12 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/PublicProduct'
+                  total:
+                    type: integer
+                    description: Products matching the filters, ignoring limit and offset.
                 required:
                 - items
+                - total
         default:
           description: Error
           content:
@@ -609,6 +613,43 @@ paths:
         in: query
         schema:
           type: string
+        description: Title contains.
+      - name: min_price
+        in: query
+        schema:
+          type: integer
+        description: Won, inclusive.
+      - name: max_price
+        in: query
+        schema:
+          type: integer
+        description: Won, inclusive.
+      - name: from
+        in: query
+        schema:
+          type: string
+          format: date
+        description: Listed on or after this day (Korea time).
+      - name: to
+        in: query
+        schema:
+          type: string
+          format: date
+        description: Listed on or before this day (Korea time).
+      - name: in_stock
+        in: query
+        schema:
+          type: boolean
+        description: Only products that can be bought now.
+      - name: sort
+        in: query
+        schema:
+          type: string
+          enum:
+          - new
+          - price_asc
+          - price_desc
+          default: new
       - name: limit
         in: query
         schema:
@@ -890,8 +931,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-      description: Stored unchanged (JPEG or PNG). While the show is live, broadcast_offset_sec is estimated from the time;
-        after it ends, it is offset_sec (or null).
+      description: Stored unchanged (JPEG or PNG). broadcast_offset_sec is offset_sec when given; otherwise, while live, estimated
+        from the time, and after the end null.
       security:
       - staffSession: []
       parameters:
@@ -901,8 +942,8 @@ paths:
           type: integer
           minimum: 0
           maximum: 86400
-        description: 'After the show: the second of the recording the screenshot is from (the Studio player''s time). Ignored
-          while live.'
+        description: 'The capture''s place in the broadcast: after the show, the Studio player''s time; while live, the place
+          hg-media gives a stream frame. Without it, a live show''s capture is placed by the clock.'
       requestBody:
         required: true
         content:
@@ -3123,6 +3164,10 @@ components:
             required:
             - kind
             - url
+        created_at:
+          type: string
+          format: date-time
+          description: When the product was listed.
       description: Storefront view of a product. There is no official (reference) price.
       required:
       - id
@@ -3138,6 +3183,7 @@ components:
       - variants
       - photos
       - inspection
+      - created_at
     NewOptionValue:
       type: object
       properties:

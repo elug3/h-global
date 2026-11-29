@@ -60,7 +60,8 @@ schemas = {
       "id": UUID, "title": S(), "description": S(), "price_won": WON, "status": S(enum=["live", "hidden"]),
       "buyable": B(), "sold_out": B(), "specs": {"type": "object", "additionalProperties": {"type": "string"}},
       "tags": arr(S()), "options": arr(ref("Option")), "variants": arr(ref("PublicVariant")),
-      "photos": arr(S("URL.")), "inspection": arr(obj({"kind": S(), "url": S()}))},
+      "photos": arr(S("URL.")), "inspection": arr(obj({"kind": S(), "url": S()})),
+      "created_at": {**TIME, "description": "When the product was listed."}},
       desc="Storefront view of a product. There is no official (reference) price."),
   "NewOptionValue": obj({"label": S(maxLength=40), "hex1": S("Optional #rrggbb."), "hex2": S("Optional; needs hex1.")}, ["label"]),
   "NewOption": obj({"name": S(maxLength=30), "values": arr(ref("NewOptionValue"))}, ["name", "values"]),
@@ -271,7 +272,12 @@ op("GET", "/studio-api/catalog/suggestions", "studio-catalog", "Recently used op
    desc="The labels used most in the last 90 days, with their swatch colors, so 'Brown' keeps one spelling.")
 
 # --- Storefront: catalog
-op("GET", "/api/products", "catalog", "List live products", resp(items_of(ref("PublicProduct"))), [], params=[q("q", S()), *pg])
+op("GET", "/api/products", "catalog", "List live products",
+   resp(obj({"items": arr(ref("PublicProduct")), "total": I("Products matching the filters, ignoring limit and offset.")}, ["items", "total"])), [],
+   params=[q("q", S(), "Title contains."), q("min_price", I(), "Won, inclusive."), q("max_price", I(), "Won, inclusive."),
+           q("from", S(format="date"), "Listed on or after this day (Korea time)."), q("to", S(format="date"), "Listed on or before this day (Korea time)."),
+           q("in_stock", B(), "Only products that can be bought now."),
+           q("sort", S(enum=["new", "price_asc", "price_desc"], default="new")), *pg])
 op("GET", "/api/products/{id}", "catalog", "Product page", resp(ref("PublicProduct")), [],
    desc="Live and hidden products are returned (hidden ones cannot be bought); drafts and archived ones are 404.")
 
@@ -289,8 +295,8 @@ op("POST", "/studio-api/shows/{id}/end", "studio-live", "End the show." + role("
 op("GET", "/studio-api/shows/{id}/events", "studio-live", "Show event stream (staff)." + role("cs"), SSE, STAFF)
 op("POST", "/studio-api/shows/{id}/captures", "studio-live", "Upload a captured frame or screenshot." + role("cs"), resp(ref("Capture"), "Created", "201"), STAFF,
    request=upload_body({}),
-   params=[q("offset_sec", I(minimum=0, maximum=86400), "After the show: the second of the recording the screenshot is from (the Studio player's time). Ignored while live.")],
-   desc="Stored unchanged (JPEG or PNG). While the show is live, broadcast_offset_sec is estimated from the time; after it ends, it is offset_sec (or null).")
+   params=[q("offset_sec", I(minimum=0, maximum=86400), "The capture's place in the broadcast: after the show, the Studio player's time; while live, the place hg-media gives a stream frame. Without it, a live show's capture is placed by the clock.")],
+   desc="Stored unchanged (JPEG or PNG). broadcast_offset_sec is offset_sec when given; otherwise, while live, estimated from the time, and after the end null.")
 op("GET", "/studio-api/captures/{id}", "studio-live", "Capture details." + role("cs"), resp(ref("Capture")), STAFF)
 op("GET", "/studio-api/captures/{id}/image", "studio-live", "Capture image." + role("cs"),
    {"200": {"description": "The image", "content": {"image/jpeg": {}, "image/png": {}}}}, STAFF)

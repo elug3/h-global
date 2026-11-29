@@ -2,9 +2,11 @@ package catalog_test
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -191,5 +193,64 @@ func TestSuggestionsAndListeners(t *testing.T) {
 	}
 	if len(changed) != 4 {
 		t.Fatalf("listener calls = %d, want 4", len(changed))
+	}
+}
+
+func TestListFiltersAndSort(t *testing.T) {
+	d := dbtest.New(t)
+	svc := &catalog.Service{DB: d, Store: catalog.Postgres{DB: d}, MediaBaseURL: "/media"}
+	ctx := context.Background()
+	mk := func(title string, price int64, daysAgo int) catalog.Product {
+		p, err := svc.Create(ctx, catalog.NewProduct{Title: title, PriceWon: price, Status: catalog.StatusLive,
+			Stock: catalog.NewStock{Mode: catalog.StockCounted, Qty: 1}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := d.Pool.Exec(ctx, `UPDATE products SET created_at = now() - make_interval(days => $2) WHERE id = $1`, p.ID, daysAgo); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	mk("Chain bag", 30_000, 0)
+	sold := mk("Chain tote", 120_000, 3)
+	mk("Woven bag", 250_000, 20)
+	if _, err := svc.MarkSoldOut(ctx, sold.ID); err != nil {
+		t.Fatal(err)
+	}
+	price := func(n int64) *int64 { return &n }
+	since := func(days int) *time.Time { v := time.Now().AddDate(0, 0, -days); return &v }
+	titles := func(f catalog.Filter) []string {
+		f.Statuses, f.Limit = []string{catalog.StatusLive}, 50
+		list, err := svc.List(ctx, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, err := svc.Count(ctx, f)
+		if err != nil || n != len(list) {
+			t.Fatalf("count %d (%v), listed %d", n, err, len(list))
+		}
+		out := []string{}
+		for _, p := range list {
+			out = append(out, p.Title)
+		}
+		return out
+	}
+	cases := []struct {
+		name string
+		f    catalog.Filter
+		want string
+	}{
+		{"newest first", catalog.Filter{}, "Chain bag,Chain tote,Woven bag"},
+		{"price low to high", catalog.Filter{Sort: catalog.SortPriceAsc}, "Chain bag,Chain tote,Woven bag"},
+		{"price high to low", catalog.Filter{Sort: catalog.SortPriceDesc}, "Woven bag,Chain tote,Chain bag"},
+		{"price range", catalog.Filter{MinPrice: price(100_000), MaxPrice: price(200_000)}, "Chain tote"},
+		{"listed in the last 7 days", catalog.Filter{From: since(7)}, "Chain bag,Chain tote"},
+		{"listed before", catalog.Filter{Until: since(10)}, "Woven bag"},
+		{"in stock", catalog.Filter{InStock: true, Query: "chain"}, "Chain bag"},
+	}
+	for _, c := range cases {
+		if got := strings.Join(titles(c.f), ","); got != c.want {
+			t.Errorf("%s: got %s, want %s", c.name, got, c.want)
+		}
 	}
 }

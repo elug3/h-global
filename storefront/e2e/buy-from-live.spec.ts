@@ -28,14 +28,14 @@ async function listOnAir(staff: APIRequestContext, showId: string, png: Buffer, 
   return call(staff, "POST", `/studio-api/shows/${showId}/items/quick`, { capture_id: capture.id, ...body });
 }
 
-test("watch the stream, buy an item, follow the order to the door", async ({ page, browser }) => {
+test("shop the live stream, buy an item, follow the order to the door", async ({ page, browser }) => {
   const staff = await request.newContext({ baseURL: SERVER });
   await call(staff, "POST", "/studio-api/auth/login", { email: "owner@hglobal.test", password: "owner-password" });
   // A colorful test image stands in for camera frames and inspection photos.
   await page.setContent('<div style="height:100vh;background:linear-gradient(135deg,#c9a27a,#6b4f3a 45%,#1d1d1d)"></div>');
   const png = await page.screenshot();
 
-  // 1. A stream is announced ("방송 예정으로 공개"): home shows the next-stream card.
+  // 1. A stream is announced ("방송 예정으로 공개"): the 라이브 tab's banner shows it.
   const show = await call(staff, "POST", "/studio-api/shows", {
     title: "동대문 창고 투어 — 가방 & 뷰티",
     youtube_url: "https://youtu.be/dQw4w9WgXcQ",
@@ -48,7 +48,7 @@ test("watch the stream, buy an item, follow the order to the door", async ({ pag
   await expect(page.getByTestId("next-show")).toContainText("다음 방송");
   await shot(page, "1-home-next");
 
-  // 2. It goes live and the first item is listed on air.
+  // 2. It goes live and the first item is listed on air: the red banner shows it with Buy now.
   await call(staff, "POST", `/studio-api/shows/${show.id}/start`);
   const bag = await listOnAir(staff, show.id, png, {
     title: "퀼팅 체인백",
@@ -58,29 +58,30 @@ test("watch the stream, buy an item, follow the order to the door", async ({ pag
   });
   await page.reload();
   await ready(page);
-  await expect(page.getByTestId("live-banner")).toContainText("방송 중 · 지금까지 1개");
-  await page.getByRole("link", { name: /보면서 쇼핑하기/ }).click();
-  await expect(page.getByRole("heading", { name: "동대문 창고 투어 — 가방 & 뷰티" })).toBeVisible();
-  const items = page.getByTestId("items");
-  await expect(items.getByTestId("item-1")).toContainText("₩149,000");
+  await expect(page.getByTestId("live-banner")).toContainText("지금 방송 중");
+  await expect(page.getByTestId("now-on-air")).toContainText("No.1");
+  await expect(page.getByTestId("now-on-air")).toContainText("퀼팅 체인백");
+  await expect(page.getByRole("link", { name: "YouTube에서 방송 보기" })).toHaveAttribute("href", /youtube\.com\/watch\?v=dQw4w9WgXcQ/);
 
-  // 3. The next item appears without reloading, with a notice.
+  // 3. The next item is the one on air now; the list below has both, newest first.
   await listOnAir(staff, show.id, png, { price_won: 89000, stock: { mode: "until_sold_out", qty: 0 } });
-  await expect(items.getByTestId("item-2")).toContainText("Live #2");
-  await expect(items.getByTestId("item-2")).toContainText("NEW");
-  await expect(page.getByRole("button", { name: /No.2 방금 등록/ })).toBeVisible();
-  await shot(page, "2-live-page");
+  await page.reload();
+  await ready(page);
+  await expect(page.getByTestId("now-on-air")).toContainText("No.2");
+  const items = page.getByTestId("items").getByTestId("product-card");
+  await expect(items).toHaveCount(2);
+  await expect(items.first()).toContainText("Live #2");
+  await shot(page, "2-live-tab");
 
-  // 4. No.1 opens the product sheet over the stream; a color must be chosen.
-  await items.getByTestId("item-1").click();
-  const sheet = page.getByRole("dialog", { name: "퀼팅 체인백" });
-  await expect(sheet).toContainText("2개 남음"); // one per color
-  await sheet.getByRole("button", { name: /바로 구매/ }).click();
-  await expect(sheet.getByRole("alert")).toHaveText("색상을(를) 골라 주세요");
-  await sheet.getByRole("radio", { name: "아이보리" }).click();
-  await expect(sheet).toContainText("1개 남음");
-  await shot(page, "3-sheet");
-  await sheet.getByRole("button", { name: /바로 구매 · ₩149,000/ }).click();
+  // 4. No.1's product page: a color must be chosen; the units left are shown.
+  await items.filter({ hasText: "No.1" }).click();
+  await expect(page.getByRole("heading", { name: "퀼팅 체인백" })).toBeVisible();
+  await page.getByRole("button", { name: /바로 구매/ }).click();
+  await expect(page.getByRole("alert")).toHaveText("색상을(를) 골라 주세요");
+  await page.getByRole("radio", { name: "아이보리" }).click();
+  await expect(page.getByText("아이보리 1개 남음 — 구매하면 10분간 확보해 드려요")).toBeVisible();
+  await shot(page, "3-product");
+  await page.getByRole("button", { name: /바로 구매 · ₩149,000/ }).click();
 
   // 5. Not signed in: sign up, then back to the product with the same choice.
   await expect(page.getByRole("heading", { name: "회원가입" })).toBeVisible();
@@ -123,9 +124,8 @@ test("watch the stream, buy an item, follow the order to the door", async ({ pag
 
   // The one-of-a-kind ivory bag is now sold out for everyone; black is still on sale.
   const viewer = await browser.newPage();
-  await viewer.goto(`/shows/${show.id}`);
+  await viewer.goto(`/products/${bag.product_id}`);
   await ready(viewer);
-  await viewer.getByTestId("item-1").click();
   await expect(viewer.getByRole("radio", { name: "아이보리 · 품절" })).toBeDisabled();
   await expect(viewer.getByRole("radio", { name: "블랙" })).toBeEnabled();
   await viewer.close();
@@ -157,10 +157,10 @@ test("watch the stream, buy an item, follow the order to the door", async ({ pag
   await expect(page.locator(".odh")).toContainText("구매 확정");
 
   // 10. A second item by virtual account: the account to pay into, then cancel.
-  await page.goto(`/shows/${show.id}`);
+  await page.goto("/");
   await ready(page);
-  await page.getByTestId("item-2").click();
-  await page.getByRole("dialog").getByRole("button", { name: /바로 구매 · ₩89,000/ }).click();
+  await page.getByTestId("now-on-air").click();
+  await page.getByRole("button", { name: /바로 구매 · ₩89,000/ }).click();
   await expect(page.getByTestId("address")).toContainText("김민아"); // saved on this device
   await page.getByRole("radio", { name: "가상계좌" }).click();
   await page.getByRole("button", { name: "₩89,000 결제하기" }).click();
@@ -178,17 +178,53 @@ test("watch the stream, buy an item, follow the order to the door", async ({ pag
   await expect(cards.first()).toContainText("취소");
   await expect(cards.nth(1)).toContainText("구매 확정");
 
-  // 11. Product links carry a title, price and photo in the server-rendered HTML.
+  // 11. 마이: my info from the last order and the latest orders.
+  await page.goto("/my");
+  await ready(page);
+  await expect(page.getByText("김민아 님")).toBeVisible();
+  await expect(page.getByText("P••••••••9012")).toBeVisible();
+  await expect(page.getByTestId("recent-orders").locator("li")).toHaveCount(2);
+  await shot(page, "10-my");
+
+  // 12. 전체 상품: search, price filter, listing date and 품절 숨기기.
+  await page.goto("/products");
+  await ready(page);
+  const found = page.getByTestId("products").getByTestId("product-card");
+  await expect(found).toHaveCount(2);
+  await page.getByRole("search").getByRole("searchbox").fill("체인");
+  await page.getByRole("search").getByRole("searchbox").press("Enter");
+  await expect(found).toHaveCount(1);
+  await expect(found.first()).toContainText("퀼팅 체인백");
+  await page.getByRole("button", { name: /^필터/ }).click();
+  const sheet = page.getByRole("dialog", { name: "필터" });
+  await sheet.getByRole("link", { name: "5만원 이하" }).click();
+  await expect(page.getByText("조건에 맞는 상품이 없습니다.")).toBeVisible();
+  await sheet.getByRole("link", { name: "10–20만원" }).click();
+  await sheet.getByRole("link", { name: "최근 7일" }).click();
+  await expect(sheet.getByRole("link", { name: "최근 7일" })).toHaveAttribute("aria-current", "true");
+  await expect(found).toHaveCount(1);
+  await shot(page, "11-filter-sheet");
+  await sheet.getByRole("button", { name: "상품 1개 보기" }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page).toHaveURL(/q=%EC%B2%B4%EC%9D%B8.*min=100000.*max=200000.*from=\d{4}-\d{2}-\d{2}/);
+  await shot(page, "12-products");
+
+  // 13. Product links carry a title, price and photo in the server-rendered HTML.
   const html = await (await page.request.get(`/products/${bag.product_id}`)).text();
   expect(html).toContain('<meta property="og:title" content="퀼팅 체인백 ₩149,000"');
   expect(html).toMatch(/<meta property="og:image" content="http:\/\/localhost:3102\/media\/[^"]+"/);
 
-  // 12. Desktop: video on the left, items on the right (board 6).
+  // 14. Desktop: the live banner with the item on air; filters beside the results.
   const desk = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: "ko-KR", timezoneId: "Asia/Seoul" });
-  await desk.goto(`/shows/${show.id}`);
+  await desk.goto("/");
   await ready(desk);
-  await expect(desk.getByTestId("item-2")).toBeVisible();
-  if (shots) await desk.screenshot({ path: `${shots}/10-desktop-live.png` });
+  await expect(desk.getByTestId("now-on-air")).toBeVisible();
+  if (shots) await desk.screenshot({ path: `${shots}/13-desktop-live.png`, fullPage: true });
+  await desk.goto("/products?stock=1");
+  await ready(desk);
+  await expect(desk.getByRole("checkbox", { name: "품절 상품 숨기기" })).toHaveAttribute("aria-checked", "true");
+  await expect(desk.getByTestId("products").getByTestId("product-card")).toHaveCount(2);
+  if (shots) await desk.screenshot({ path: `${shots}/14-desktop-products.png`, fullPage: true });
   await desk.close();
 
   await staff.dispose();

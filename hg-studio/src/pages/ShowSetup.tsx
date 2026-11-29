@@ -1,13 +1,23 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { ApiError, api, call, errorText, type Ingest, type StudioShow, type Suggestion } from "../api/client";
+import { api, call, errorText, type StudioShow, type Suggestion } from "../api/client";
+import {
+  deleteYouTubeKey,
+  mediaIngest,
+  newMediaKey,
+  saveYouTubeKey,
+  youtubeKey,
+  type MediaIngest,
+  type MediaKey,
+  type YouTubeKeyInfo,
+} from "../api/media";
 import { useAuth } from "../auth";
 import { Icon } from "../components/Icon";
 import { COLOR, SIZE } from "../components/OptionPicker";
 import { CopyButton, ErrorBanner, StatusTag, Stepper, Swatch, Toggle } from "../components/ui";
 import { t } from "../i18n/ko";
-import { fromLocalInput, toLocalInput } from "../lib/format";
-import { useLoad } from "../lib/hooks";
+import { dateTime, fromLocalInput, toLocalInput } from "../lib/format";
+import { useInterval, useLoad } from "../lib/hooks";
 
 export default function ShowSetup() {
   const { id = "" } = useParams();
@@ -77,7 +87,8 @@ export default function ShowSetup() {
           <DetailsForm show={sh} editable={editable} onSaved={(s) => show.setData({ ...sh, ...s })} />
         </div>
         <div className="col">
-          {editable && <IngestCard showId={id} />}
+          {editable && <PrismCard />}
+          {editable && <YouTubeKeyCard />}
           <OnAirListing />
         </div>
       </div>
@@ -178,51 +189,101 @@ function DetailsForm({
   );
 }
 
-function IngestCard({ showId }: { showId: string }) {
-  const [ingest, setIngest] = useState<Ingest>();
+/**
+ * PRISM's custom RTMP destination, the same for every show. The stream key is
+ * shown once, right after it is made; hg-media keeps only its hash, so a lost
+ * key is replaced, not looked up.
+ */
+function PrismCard() {
+  const [ingest, setIngest] = useState<MediaIngest>();
+  const [made, setMade] = useState<MediaKey>();
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const [disabled, setDisabled] = useState(false);
 
-  useEffect(() => {
-    call(api.GET("/studio-api/shows/{id}/ingest", { params: { path: { id: showId } } }))
-      .then(setIngest)
-      .catch((e) => (e instanceof ApiError && e.code === "relay_disabled" ? setDisabled(true) : setError(errorText(e))));
-  }, [showId]);
+  // Polled, so the broadcaster sees PRISM connect while setting it up.
+  function load() {
+    mediaIngest()
+      .then((i) => {
+        setIngest(i);
+        setError(undefined);
+      })
+      .catch((e) => setError(errorText(e)));
+  }
+  useEffect(load, []);
+  useInterval(load, 3000);
 
-  async function rotate() {
-    if (!confirm(t.setup.rotateConfirm)) return;
+  async function makeKey() {
+    if (ingest?.has_key && !confirm(t.setup.prismRenewConfirm)) return;
+    setBusy(true);
+    setError(undefined);
     try {
-      setIngest(await call(api.POST("/studio-api/shows/{id}/ingest/rotate", { params: { path: { id: showId } } })));
+      setMade(await newMediaKey());
+      load();
     } catch (e) {
       setError(errorText(e));
+    } finally {
+      setBusy(false);
     }
   }
 
   return (
-    <section className="card section">
-      <h2>{t.setup.ingest}</h2>
-      {disabled ? (
-        <p className="muted">{t.setup.relayDisabled}</p>
-      ) : (
+    <section className="card section" data-testid="prism-ingest">
+      <div className="col-head">
+        <h2>{t.setup.prism}</h2>
+        {ingest && (
+          <span className={"chip-status" + (ingest.connected ? " ok" : "")} data-testid="prism-connected">
+            {ingest.connected ? t.setup.prismConnected : t.setup.prismNotConnected}
+          </span>
+        )}
+      </div>
+      <p className="muted small">{t.setup.prismHint}</p>
+      <ErrorBanner text={error} />
+      {ingest && (
         <>
-          <p className="muted small">{t.setup.ingestHint}</p>
-          <ErrorBanner text={error} />
-          {ingest && (
-            <>
-              <div className="field">
-                <span>{t.setup.ingestUrl}</span>
+          <div className="field">
+            <span>{t.setup.prismServer}</span>
+            <div className="copy-row">
+              <code className="mono">{ingest.server}</code>
+              <CopyButton text={ingest.server} />
+            </div>
+          </div>
+          <div className="field">
+            <span>{t.setup.prismKey}</span>
+            {made ? (
+              <>
+                <div className="banner banner-warn small">{t.setup.prismKeyOnce}</div>
                 <div className="copy-row">
-                  <code className="mono" data-testid="ingest-url">
-                    {ingest.url}
+                  <code className="mono" data-testid="prism-new-key">
+                    {made.stream_key}
                   </code>
-                  <CopyButton text={ingest.url} />
+                  <CopyButton text={made.stream_key} />
                 </div>
-              </div>
-              <button className="btn btn-secondary btn-sm" onClick={() => void rotate()}>
-                <Icon name="refresh" size={16} />
-                {t.setup.rotate}
-              </button>
-            </>
+                <button className="btn btn-secondary btn-sm" onClick={() => setMade(undefined)}>
+                  {t.setup.prismKeyDone}
+                </button>
+              </>
+            ) : (
+              <>
+                <p className="muted small" data-testid="prism-key-state">
+                  {ingest.has_key ? t.setup.prismKeyMade(dateTime(ingest.key_created_at)) : t.setup.prismNoKey}
+                </p>
+                {ingest.has_key && <p className="muted small">{t.setup.prismRenewHint}</p>}
+                <button
+                  className={"btn btn-sm " + (ingest.has_key ? "btn-secondary" : "btn-primary")}
+                  disabled={busy}
+                  onClick={() => void makeKey()}
+                  data-testid="prism-make-key"
+                >
+                  <Icon name="refresh" size={16} />
+                  {ingest.has_key ? t.setup.prismRenewKey : t.setup.prismNewKey}
+                </button>
+              </>
+            )}
+          </div>
+          {!ingest.youtube_key_set && (
+            <div className="banner banner-warn small" data-testid="prism-no-youtube">
+              {t.setup.prismNoYouTube}
+            </div>
           )}
         </>
       )}
@@ -230,7 +291,6 @@ function IngestCard({ showId }: { showId: string }) {
   );
 }
 
-/** How products get listed: all on air, from No.1, with recently used options. */
 function OnAirListing() {
   const [colors, setColors] = useState<Suggestion[]>([]);
   const [sizes, setSizes] = useState<Suggestion[]>([]);
@@ -270,6 +330,105 @@ function OnAirListing() {
           </div>
         )}
       </div>
+    </section>
+  );
+}
+
+/**
+ * The channel's YouTube stream key: hg-media sends PRISM's broadcast on to
+ * YouTube with it whenever PRISM is connected. Saved once; only its last four
+ * characters come back.
+ */
+function YouTubeKeyCard() {
+  const [info, setInfo] = useState<YouTubeKeyInfo>();
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string }>();
+
+  useEffect(() => {
+    youtubeKey()
+      .then(setInfo)
+      .catch((e) => setMsg({ ok: false, text: errorText(e) }));
+  }, []);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setMsg(undefined);
+    try {
+      const had = info?.set;
+      setInfo(await saveYouTubeKey(value));
+      setValue("");
+      setEditing(false);
+      setMsg({ ok: true, text: had ? t.setup.youtubeKeyChangedNote : t.setup.saved });
+    } catch (err) {
+      setMsg({ ok: false, text: errorText(err) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    if (!confirm(t.setup.youtubeKeyDeleteConfirm)) return;
+    setBusy(true);
+    setMsg(undefined);
+    try {
+      await deleteYouTubeKey();
+      setInfo({ set: false, hint: "", saved_at: null });
+    } catch (err) {
+      setMsg({ ok: false, text: errorText(err) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card section" data-testid="youtube-key">
+      <h2>{t.setup.youtubeOut}</h2>
+      <p className="muted small">{t.setup.youtubeOutHint}</p>
+      {info && (
+        <div className="field">
+          <span>{t.setup.youtubeKey}</span>
+          {info.set && !editing ? (
+            <>
+              <p className="small" data-testid="youtube-key-state">
+                {t.setup.youtubeKeySaved(info.hint, dateTime(info.saved_at))}
+              </p>
+              <div className="row">
+                <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => setEditing(true)}>
+                  {t.setup.youtubeKeyChange}
+                </button>
+                <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void remove()}>
+                  {t.setup.youtubeKeyDelete}
+                </button>
+              </div>
+            </>
+          ) : (
+            <form className="row" onSubmit={(e) => void save(e)}>
+              <input
+                type="password"
+                autoComplete="off"
+                aria-label={t.setup.youtubeKey}
+                placeholder={t.setup.youtubeKeyPlaceholder}
+                value={value}
+                onChange={(e) => setValue(e.target.value)}
+                data-testid="youtube-key-input"
+              />
+              <button className="btn btn-primary btn-sm" disabled={busy || !value.trim()}>
+                {t.setup.youtubeKeySave}
+              </button>
+              {info.set && (
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEditing(false)}>
+                  {t.setup.youtubeKeyCancel}
+                </button>
+              )}
+            </form>
+          )}
+          {!info.set && !editing && <p className="muted small">{t.setup.youtubeKeyMissing}</p>}
+        </div>
+      )}
+      {msg && (msg.ok ? <p className="muted small">{msg.text}</p> : <ErrorBanner text={msg.text} />)}
     </section>
   );
 }

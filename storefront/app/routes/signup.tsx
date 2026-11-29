@@ -9,7 +9,10 @@ export function meta() {
   return [{ title: `${t.auth.signup} — ${t.app.name}` }];
 }
 
-/** Email sign-up (board 10). Coming from Buy now, it shows what is being bought. */
+/**
+ * Email sign-up (board 10). Coming from Buy now, it shows what is being bought.
+ * Kakao sign-in comes later (D3).
+ */
 export default function Signup() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
@@ -83,6 +86,12 @@ export default function Signup() {
             <span className="mutedl">{t.auth.haveAccount}</span>
             <Link to={`/login?next=${encodeURIComponent(next)}`}>{t.auth.toLogin}</Link>
           </div>
+          <div className="or">
+            <span>{t.auth.soon}</span>
+          </div>
+          <button type="button" className="btn btn-kakao full" disabled>
+            {t.auth.kakao}
+          </button>
         </form>
       </main>
     </>

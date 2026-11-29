@@ -3,7 +3,9 @@ package catalog
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/elug3/h-global/hg-server/internal/platform/apperr"
 	"github.com/elug3/h-global/hg-server/internal/platform/auth"
@@ -52,6 +54,9 @@ func (h *Handler) list(public bool) httpx.HandlerFunc {
 		f := Filter{Query: strings.TrimSpace(r.URL.Query().Get("q")), Limit: limit, Offset: offset}
 		if public {
 			f.Statuses = []string{StatusLive}
+			if err := publicFilter(r, &f); err != nil {
+				return err
+			}
 		} else {
 			if st := r.URL.Query().Get("status"); st != "" {
 				f.Statuses = strings.Split(st, ",")
@@ -65,12 +70,54 @@ func (h *Handler) list(public bool) httpx.HandlerFunc {
 		if !public {
 			return httpx.JSON(w, http.StatusOK, map[string]any{"items": list})
 		}
+		total, err := h.Svc.Count(r.Context(), f)
+		if err != nil {
+			return err
+		}
 		out := make([]PublicProduct, len(list))
 		for i, p := range list {
 			out[i] = p.Public()
 		}
-		return httpx.JSON(w, http.StatusOK, map[string]any{"items": out})
+		return httpx.JSON(w, http.StatusOK, map[string]any{"items": out, "total": total})
 	}
+}
+
+// korea is the time zone of the storefront's date filters.
+var korea = time.FixedZone("KST", 9*60*60)
+
+// publicFilter reads the storefront's search filters: price range, listing
+// dates (YYYY-MM-DD in Korea time, both inclusive), in stock only and sort.
+func publicFilter(r *http.Request, f *Filter) error {
+	qs := r.URL.Query()
+	for name, dst := range map[string]**int64{"min_price": &f.MinPrice, "max_price": &f.MaxPrice} {
+		if v := qs.Get(name); v != "" {
+			n, err := strconv.ParseInt(v, 10, 64)
+			if err != nil || n < 0 {
+				return apperr.Invalid("invalid_query", "%s must be a whole number of won", name)
+			}
+			*dst = &n
+		}
+	}
+	for name, dst := range map[string]**time.Time{"from": &f.From, "to": &f.Until} {
+		if v := qs.Get(name); v != "" {
+			d, err := time.ParseInLocation("2006-01-02", v, korea)
+			if err != nil {
+				return apperr.Invalid("invalid_query", "%s must be a date like 2026-11-29", name)
+			}
+			if name == "to" {
+				d = d.AddDate(0, 0, 1)
+			}
+			*dst = &d
+		}
+	}
+	f.InStock = qs.Get("in_stock") == "true"
+	switch sort := qs.Get("sort"); sort {
+	case "", SortNew, SortPriceAsc, SortPriceDesc:
+		f.Sort = sort
+	default:
+		return apperr.Invalid("invalid_query", "sort must be new, price_asc or price_desc")
+	}
+	return nil
 }
 
 func (h *Handler) get(public bool) httpx.HandlerFunc {
