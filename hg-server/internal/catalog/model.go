@@ -187,6 +187,7 @@ type PublicProduct struct {
 	Variants    []PublicVariant   `json:"variants"`
 	Photos      []string          `json:"photos"`
 	Inspection  []PublicMedia     `json:"inspection"`
+	CreatedAt   time.Time         `json:"created_at"`
 }
 
 // PublicVariant is a variant without stock bookkeeping.
@@ -211,7 +212,7 @@ func (p Product) Public() PublicProduct {
 	out := PublicProduct{
 		ID: p.ID, Title: p.Title, Description: p.Description, PriceWon: p.PriceWon,
 		Status: p.Status, Specs: p.Specs, Tags: p.Tags, Options: p.Options,
-		Variants: []PublicVariant{}, Photos: []string{}, Inspection: []PublicMedia{},
+		Variants: []PublicVariant{}, Photos: []string{}, Inspection: []PublicMedia{}, CreatedAt: p.CreatedAt,
 	}
 	for _, v := range p.Variants {
 		if v.Status != "active" {

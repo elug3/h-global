@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -22,9 +23,22 @@ type Filter struct {
 	Statuses   []string
 	Query      string
 	Incomplete bool // only products still missing details
+	MinPrice   *int64
+	MaxPrice   *int64
+	From       *time.Time // listed at or after
+	Until      *time.Time // listed before
+	InStock    bool       // only products with a variant that can be bought
+	Sort       string     // SortNew (default), SortPriceAsc or SortPriceDesc
 	Limit      int
 	Offset     int
 }
+
+// Sort orders for Filter.Sort.
+const (
+	SortNew       = "new"
+	SortPriceAsc  = "price_asc"
+	SortPriceDesc = "price_desc"
+)
 
 func (s Postgres) insert(ctx context.Context, n NewProduct) (uuid.UUID, error) {
 	q := s.DB.Q(ctx)
@@ -215,7 +229,7 @@ func scanVariant(row pgx.Row) (Variant, error) {
 	return v, err
 }
 
-func (s Postgres) list(ctx context.Context, f Filter) ([]uuid.UUID, error) {
+func (f Filter) where() (string, []any) {
 	where := []string{"true"}
 	args := []any{}
 	add := func(cond string, v any) {
@@ -231,14 +245,50 @@ func (s Postgres) list(ctx context.Context, f Filter) ([]uuid.UUID, error) {
 	if f.Incomplete {
 		where = append(where, "(description = '' OR title LIKE 'Live #%')")
 	}
+	if f.MinPrice != nil {
+		add("price_won >= ?", *f.MinPrice)
+	}
+	if f.MaxPrice != nil {
+		add("price_won <= ?", *f.MaxPrice)
+	}
+	if f.From != nil {
+		add("created_at >= ?", *f.From)
+	}
+	if f.Until != nil {
+		add("created_at < ?", *f.Until)
+	}
+	if f.InStock {
+		where = append(where, `EXISTS (SELECT 1 FROM variants v WHERE v.product_id = products.id
+			AND v.status = 'active' AND NOT v.sold_out
+			AND (v.stock_mode = 'until_sold_out' OR v.stock_qty - v.held_qty - v.sold_qty > 0))`)
+	}
+	return strings.Join(where, " AND "), args
+}
+
+func (s Postgres) list(ctx context.Context, f Filter) ([]uuid.UUID, error) {
+	where, args := f.where()
+	order := "created_at DESC"
+	switch f.Sort {
+	case SortPriceAsc:
+		order = "price_won ASC, created_at DESC"
+	case SortPriceDesc:
+		order = "price_won DESC, created_at DESC"
+	}
 	args = append(args, f.Limit, f.Offset)
 	rows, err := s.DB.Q(ctx).Query(ctx,
-		`SELECT id FROM products WHERE `+strings.Join(where, " AND ")+
-			` ORDER BY created_at DESC LIMIT $`+strconv.Itoa(len(args)-1)+` OFFSET $`+strconv.Itoa(len(args)), args...)
+		`SELECT id FROM products WHERE `+where+` ORDER BY `+order+
+			` LIMIT $`+strconv.Itoa(len(args)-1)+` OFFSET $`+strconv.Itoa(len(args)), args...)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+}
+
+func (s Postgres) count(ctx context.Context, f Filter) (int, error) {
+	where, args := f.where()
+	var n int
+	err := s.DB.Q(ctx).QueryRow(ctx, `SELECT count(*) FROM products WHERE `+where, args...).Scan(&n)
+	return n, err
 }
 
 func escapeLike(s string) string {

@@ -920,7 +920,19 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
+                    /** @description Title contains. */
                     q?: string;
+                    /** @description Won, inclusive. */
+                    min_price?: number;
+                    /** @description Won, inclusive. */
+                    max_price?: number;
+                    /** @description Listed on or after this day (Korea time). */
+                    from?: string;
+                    /** @description Listed on or before this day (Korea time). */
+                    to?: string;
+                    /** @description Only products that can be bought now. */
+                    in_stock?: boolean;
+                    sort?: "new" | "price_asc" | "price_desc";
                     limit?: number;
                     offset?: number;
                 };
@@ -938,6 +950,8 @@ export interface paths {
                     content: {
                         "application/json": {
                             items: components["schemas"]["PublicProduct"][];
+                            /** @description Products matching the filters, ignoring limit and offset. */
+                            total: number;
                         };
                     };
                 };
@@ -1380,12 +1394,12 @@ export interface paths {
         put?: never;
         /**
          * Upload a captured frame or screenshot. Role: cs or higher.
-         * @description Stored unchanged (JPEG or PNG). While the show is live, broadcast_offset_sec is estimated from the time; after it ends, it is offset_sec (or null).
+         * @description Stored unchanged (JPEG or PNG). broadcast_offset_sec is offset_sec when given; otherwise, while live, estimated from the time, and after the end null.
          */
         post: {
             parameters: {
                 query?: {
-                    /** @description After the show: the second of the recording the screenshot is from (the Studio player's time). Ignored while live. */
+                    /** @description The capture's place in the broadcast: after the show, the Studio player's time; while live, the place hg-media gives a stream frame. Without it, a live show's capture is placed by the clock. */
                     offset_sec?: number;
                 };
                 header?: never;
@@ -4521,6 +4535,11 @@ export interface components {
                 kind: string;
                 url: string;
             }[];
+            /**
+             * Format: date-time
+             * @description When the product was listed.
+             */
+            created_at: string;
         };
         NewOptionValue: {
             label: string;
